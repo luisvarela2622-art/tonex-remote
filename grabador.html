@@ -36,7 +36,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 </section>
 
 <section class="step">
-  <h2><span>2</span>Respaldo</h2>
+  <h2><span>2</span>Respaldo (opcional si ya lo hiciste)</h2>
   <p>Lee el arranque y la configuración de la placa (64 KB) y los descarga a tu computadora, comprobados contra la placa. El programa principal no se respalda: se puede volver al original con el botón de abajo.</p>
   <button id="bBackup" disabled>Hacer respaldo</button>
   <div class="bar"><i id="pBackup"></i></div>
@@ -46,7 +46,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 
 <section class="step">
   <h2><span>3</span>Grabar firmware con canal de estado</h2>
-  <p>Se habilita solo con el respaldo hecho y el mapa de memoria verificado. Al terminar compara lo grabado byte a byte.</p>
+  <p>Se habilita cuando el mapa de memoria está verificado (se lee solo al conectar). Al terminar compara lo grabado byte a byte.</p>
   <button id="bFlash" disabled>Grabar</button>
   <div class="bar"><i id="pFlash"></i></div>
   <p id="sFlash" class="muted"></p>
@@ -75,8 +75,8 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 <script type="module">
 import { ESPLoader, Transport } from './vendor/esptool-js-0.7.1.js';
 
-const FW_URL = 'firmware/TonexController_N16R8_estado_v1.bin';
-const FW_MD5 = '0b8befaa202b928e1960213b6f185ae0';
+const FW_URL = 'firmware/TonexController_N16R8_estado_v2.bin';
+const FW_MD5 = '6e45fcff37b837ec38f95ba691c95172';
 const APP_ADDR = 0x10000;
 const ORIG_URL = 'firmware/TonexController_N16R8_original_V2.0.3.2.bin';
 const ORIG_MD5 = 'c6b6fd3b635a97ca277f12d446e4e649';
@@ -90,7 +90,7 @@ function refresh() {
   const c = !!st.loader && !st.busy;
   $('bConnect').disabled = st.busy || !!st.loader;
   $('bBackup').disabled = !c;
-  $('bFlash').disabled = !(c && st.backupOk && st.partsOk);
+  $('bFlash').disabled = !(c && st.partsOk);
   $('bReset').disabled = !c;
   $('bRestore').disabled = !(c && $('fRestore').files.length);
   $('bOrig').disabled = !c;
@@ -131,6 +131,8 @@ $('bConnect').onclick = async () => {
     st.flashBytes = sizeToBytes(size);
     if (!/ESP32-S3/.test(st.chip)) throw new Error('La placa no es un ESP32-S3: ' + st.chip);
     if (!st.flashBytes) throw new Error('No se pudo leer el tamaño de la memoria');
+    setStatus('sConnect', `Conectado: ${st.chip}, memoria ${size}. Leyendo el mapa de memoria…`, 'ok');
+    await checkPartitions();
     setStatus('sConnect', `Conectado: ${st.chip}, memoria ${size}.`, 'ok');
   } catch (e) {
     log('Error: ' + e.message); setStatus('sConnect', 'No se pudo conectar: ' + e.message + '. Revisá el cable y repetí con BOOT apretado.', 'bad');
@@ -165,6 +167,23 @@ async function read1k(addr) {
   if (hex(dg) !== await md5hex(pk)) throw new Error('suma del paquete no coincide');
   return pk;
 }
+async function checkPartitions() {
+  const buf = new Uint8Array(0x8000 + 0xC00);
+  for (let addr = 0x8000, fails = 0; addr < 0x8000 + 0xC00; ) {
+    try { buf.set(await read1k(addr), addr); addr += 1024; }
+    catch (e) { if (++fails > 40) throw new Error('no se pudo leer el mapa de memoria'); await connectLoader(115200); }
+  }
+  await showParts(buf);
+}
+async function showParts(data) {
+  const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
+  const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
+  st.partsOk = !!app && app.size >= fw.byteLength && parts.some(p => p.label === 'nvs');
+  $('parts').innerHTML = '<table><tr><th>Nombre</th><th>Tipo</th><th>Posición</th><th>Tamaño</th></tr>' +
+    parts.map(p => `<tr><td>${p.label.replace(/[<&>]/g, '')}</td><td>${p.type === 0 ? 'programa' : 'datos'}</td><td>0x${p.offset.toString(16)}</td><td>${(p.size / 1024).toFixed(0)} KB</td></tr>`).join('') + '</table>' +
+    `<p class="${st.partsOk ? 'ok' : 'bad'}">${st.partsOk ? `Mapa verificado: el programa va en 0x10000 y entra (${(fw.byteLength / 1024).toFixed(0)} KB de ${(app.size / 1024).toFixed(0)} KB).` : 'El mapa de memoria no es el esperado: no se habilita la grabación.'}</p>`;
+}
+
 $('bBackup').onclick = async () => {
   st.busy = true; st.backupOk = st.partsOk = false; refresh();
   try {
@@ -190,12 +209,7 @@ $('bBackup').onclick = async () => {
     st.backupOk = true;
     setStatus('sBackup', `Respaldo descargado: ${name} (64 KB, comprobado contra la placa). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
     log('Respaldo SHA-256 ' + sha);
-    const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
-    const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
-    st.partsOk = !!app && app.size >= fw.byteLength && parts.some(p => p.label === 'nvs');
-    $('parts').innerHTML = '<table><tr><th>Nombre</th><th>Tipo</th><th>Posición</th><th>Tamaño</th></tr>' +
-      parts.map(p => `<tr><td>${p.label.replace(/[<&>]/g, '')}</td><td>${p.type === 0 ? 'programa' : 'datos'}</td><td>0x${p.offset.toString(16)}</td><td>${(p.size / 1024).toFixed(0)} KB</td></tr>`).join('') + '</table>' +
-      `<p class="${st.partsOk ? 'ok' : 'bad'}">${st.partsOk ? `Mapa verificado: el programa va en 0x10000 y entra (${(fw.byteLength / 1024).toFixed(0)} KB de ${(app.size / 1024).toFixed(0)} KB).` : 'El mapa de memoria no es el esperado: no se habilita la grabación.'}</p>`;
+    await showParts(data);
   } catch (e) { log('Error: ' + e.message); setStatus('sBackup', 'El respaldo falló: ' + e.message, 'bad'); }
   finally { st.busy = false; refresh(); }
 };
