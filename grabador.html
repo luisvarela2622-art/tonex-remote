@@ -165,14 +165,6 @@ async function read1k(addr) {
   if (hex(dg) !== await md5hex(pk)) throw new Error('suma del paquete no coincide');
   return pk;
 }
-async function readSector(addr) {
-  const out = new Uint8Array(4096);
-  for (let k = 0; k < 4; k++) out.set(await read1k(addr + k * 1024), k * 1024);
-  const dev = (await st.loader.flashMd5sum(addr, 4096)).toLowerCase();
-  if (dev !== await md5hex(out)) throw new Error('el sector no coincide con la placa');
-  return out;
-}
-
 $('bBackup').onclick = async () => {
   st.busy = true; st.backupOk = st.partsOk = false; refresh();
   try {
@@ -180,21 +172,23 @@ $('bBackup').onclick = async () => {
     let fails = 0;
     for (let addr = 0; addr < total; ) {
       try {
-        data.set(await readSector(addr), addr); addr += 4096;
+        data.set(await read1k(addr), addr); addr += 1024;
         const pct = addr / total * 100;
         $('pBackup').style.width = pct.toFixed(1) + '%';
         setStatus('sBackup', `Leyendo arranque y configuración… ${pct.toFixed(0)} %`);
       } catch (e) {
-        if (++fails > 60) throw new Error('la placa dejó de responder demasiadas veces');
-        log(`Sector 0x${addr.toString(16)}: ${e.message}. Reintento.`);
+        if (++fails > 500) throw new Error('la placa dejó de responder demasiadas veces');
+        log(`0x${addr.toString(16)}: ${e.message} Reintento ${fails}.`);
         await connectLoader(115200);
       }
     }
+    const dev = (await st.loader.flashMd5sum(0, total)).toLowerCase();
+    if (dev !== await md5hex(data)) throw new Error('el respaldo no coincide con la placa; repetilo');
     const sha = hex(await crypto.subtle.digest('SHA-256', data));
     const name = `respaldo_placa_tonex_${stamp()}_arranque_y_config.bin`;
     download(data, name);
     st.backupOk = true;
-    setStatus('sBackup', `Respaldo descargado: ${name} (64 KB, cada sector comprobado contra la placa). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
+    setStatus('sBackup', `Respaldo descargado: ${name} (64 KB, comprobado contra la placa). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
     log('Respaldo SHA-256 ' + sha);
     const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
     const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
