@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TONEX Remote · Grabador de la placa</title>
+<style>
+:root{--bg:#090b0f;--plate:#12161d;--line:#ffffff1f;--ink:#f2f2f2;--muted:#97a3b5;--amber:#ffb84d;--ok:#3ddc84;--bad:#ff5a4f;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;padding:24px 16px 48px}
+main{max-width:720px;margin:0 auto}
+h1{font:800 28px/1.1 system-ui,sans-serif;margin:0 0 6px}h1 b{color:var(--amber)}
+p{margin:6px 0}.muted{color:var(--muted)}
+.step{background:linear-gradient(135deg,#181e28,#0f131a);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:14px}
+.step h2{margin:0 0 6px;font-size:18px}.step h2 span{color:var(--amber);margin-right:8px}
+button{font:inherit;min-height:48px;padding:0 20px;border-radius:14px;border:0;background:var(--amber);color:#1b1206;font-weight:700;cursor:pointer;margin-top:8px}
+button.sec{background:#ffffff14;color:var(--ink);font-weight:600}
+button:disabled{opacity:.35;cursor:default}
+.bar{height:10px;border-radius:5px;background:#ffffff14;overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--amber);transition:width .2s}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+table{border-collapse:collapse;font-size:13px;margin-top:8px;width:100%}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+#log{font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:240px;overflow:auto;background:#0008;border-radius:10px;padding:10px;color:#b9c3d0;margin-top:14px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1><b>TONEX</b> Remote · grabador</h1>
+<p class="muted">Graba en la placa DevKit-C N16R8 el firmware TonexOneController V2.0.3.2 con canal de estado por Bluetooth. Primero guarda un respaldo completo. Graba solo el programa principal (0x10000): no toca la configuración ni el arranque. Usar en Chrome de computadora.</p>
+
+<section class="step">
+  <h2><span>1</span>Conectar la placa</h2>
+  <p>Desenchufá el TONEX de la placa. Con el botón BOOT apretado, conectá la placa a la Mac por USB y soltá BOOT. Después tocá Conectar y elegí el puerto que aparece.</p>
+  <button id="bConnect">Conectar</button>
+  <p id="sConnect" class="muted"></p>
+</section>
+
+<section class="step">
+  <h2><span>2</span>Respaldo completo</h2>
+  <p>Lee toda la memoria de la placa y la descarga a tu computadora. Ese archivo permite volver atrás exactamente.</p>
+  <button id="bBackup" disabled>Hacer respaldo</button>
+  <div class="bar"><i id="pBackup"></i></div>
+  <p id="sBackup" class="muted"></p>
+  <div id="parts"></div>
+</section>
+
+<section class="step">
+  <h2><span>3</span>Grabar firmware con canal de estado</h2>
+  <p>Se habilita solo con el respaldo hecho y el mapa de memoria verificado. Al terminar compara lo grabado byte a byte.</p>
+  <button id="bFlash" disabled>Grabar</button>
+  <div class="bar"><i id="pFlash"></i></div>
+  <p id="sFlash" class="muted"></p>
+</section>
+
+<section class="step">
+  <h2><span>4</span>Reiniciar</h2>
+  <p>Reinicia la placa con el firmware nuevo. Después desconectala de la Mac y volvé a enchufar el TONEX.</p>
+  <button id="bReset" class="sec" disabled>Reiniciar placa</button>
+</section>
+
+<section class="step">
+  <h2><span>↺</span>Volver atrás</h2>
+  <p>Graba completo un respaldo hecho antes con esta página. También se puede volver al firmware oficial desde <a href="https://builty.github.io/TonexOneController/" style="color:var(--amber)">builty.github.io/TonexOneController</a> (DevKitC N16R8, sin borrar).</p>
+  <input type="file" id="fRestore" accept=".bin">
+  <button id="bRestore" class="sec" disabled>Restaurar respaldo</button>
+  <div class="bar"><i id="pRestore"></i></div>
+  <p id="sRestore" class="muted"></p>
+</section>
+
+<div id="log" aria-label="Registro"></div>
+<p class="muted" style="font-size:13px;margin-top:14px">Incluye esptool-js 0.7.1 de Espressif (Apache 2.0) y el firmware TonexOneController de Greg Smith (Apache 2.0) con el parche de estado BLE. Código y licencias en el repositorio.</p>
+</main>
+
+<script type="module">
+import { ESPLoader, Transport } from './vendor/esptool-js-0.7.1.js';
+
+const FW_URL = 'firmware/TonexController_N16R8_estado_v1.bin';
+const FW_MD5 = '0b8befaa202b928e1960213b6f185ae0';
+const APP_ADDR = 0x10000;
+const $ = id => document.getElementById(id);
+const st = { loader: null, transport: null, chip: '', flashBytes: 0, backupOk: false, partsOk: false, busy: false };
+
+const term = { clean() {}, writeLine(s) { log(s); }, write(s) { log(s); } };
+function log(s) { const el = $('log'); el.textContent += String(s).replace(/\r/g, '') + '\n'; el.scrollTop = el.scrollHeight; }
+function setStatus(id, text, cls) { const el = $(id); el.textContent = text; el.className = cls || 'muted'; }
+function refresh() {
+  const c = !!st.loader && !st.busy;
+  $('bConnect').disabled = st.busy || !!st.loader;
+  $('bBackup').disabled = !c;
+  $('bFlash').disabled = !(c && st.backupOk && st.partsOk);
+  $('bReset').disabled = !c;
+  $('bRestore').disabled = !(c && $('fRestore').files.length);
+}
+const sizeToBytes = s => { const m = /^(\d+)MB$/.exec(s || ''); return m ? Number(m[1]) * 1024 * 1024 : 0; };
+const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
+
+function download(bytes, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// Tabla de particiones de ESP-IDF en 0x8000: entradas de 32 bytes con 0xAA50.
+function parseParts(bytes) {
+  const out = [], v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let o = 0x8000; o < 0x8000 + 0xC00; o += 32) {
+    if (v.getUint16(o, true) !== 0x50AA) break;
+    const label = new TextDecoder().decode(bytes.slice(o + 12, o + 28)).replace(/\0.*$/, '');
+    out.push({ type: bytes[o + 2], subtype: bytes[o + 3], offset: v.getUint32(o + 4, true), size: v.getUint32(o + 8, true), label });
+  }
+  return out;
+}
+
+$('bConnect').onclick = async () => {
+  if (!navigator.serial) { setStatus('sConnect', 'Este navegador no puede usar el USB. Abrí esta página en Chrome de computadora.', 'bad'); return; }
+  try {
+    st.busy = true; refresh();
+    const port = await navigator.serial.requestPort();
+    st.transport = new Transport(port, false);
+    st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false });
+    st.chip = await st.loader.main();
+    const size = await st.loader.detectFlashSize();
+    st.flashBytes = sizeToBytes(size);
+    if (!/ESP32-S3/.test(st.chip)) throw new Error('La placa no es un ESP32-S3: ' + st.chip);
+    if (!st.flashBytes) throw new Error('No se pudo leer el tamaño de la memoria');
+    setStatus('sConnect', `Conectado: ${st.chip}, memoria ${size}.`, 'ok');
+  } catch (e) {
+    log('Error: ' + e.message); setStatus('sConnect', 'No se pudo conectar: ' + e.message + '. Revisá el cable y repetí con BOOT apretado.', 'bad');
+    try { await st.transport?.disconnect(); } catch {}
+    st.loader = null;
+  } finally { st.busy = false; refresh(); }
+};
+
+$('bBackup').onclick = async () => {
+  st.busy = true; st.backupOk = st.partsOk = false; refresh();
+  try {
+    setStatus('sBackup', 'Leyendo la memoria… no desconectes la placa.');
+    const total = st.flashBytes;
+    const data = await st.loader.readFlash(0, total, (_pkt, got) => { $('pBackup').style.width = (got / total * 100).toFixed(1) + '%'; });
+    if (data.length !== total) throw new Error(`se leyeron ${data.length} de ${total} bytes`);
+    const sha = hex(await crypto.subtle.digest('SHA-256', data));
+    const name = `respaldo_placa_tonex_${stamp()}.bin`;
+    download(data, name);
+    st.backupOk = true;
+    setStatus('sBackup', `Respaldo descargado: ${name} (${(total / 1048576).toFixed(0)} MB). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
+    log('Respaldo SHA-256 ' + sha);
+    const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
+    const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
+    st.partsOk = !!app && app.size >= fw.byteLength && parts.some(p => p.label === 'nvs');
+    $('parts').innerHTML = '<table><tr><th>Nombre</th><th>Tipo</th><th>Posición</th><th>Tamaño</th></tr>' +
+      parts.map(p => `<tr><td>${p.label.replace(/[<&>]/g, '')}</td><td>${p.type === 0 ? 'programa' : 'datos'}</td><td>0x${p.offset.toString(16)}</td><td>${(p.size / 1024).toFixed(0)} KB</td></tr>`).join('') + '</table>' +
+      `<p class="${st.partsOk ? 'ok' : 'bad'}">${st.partsOk ? `Mapa verificado: el programa va en 0x10000 y entra (${(fw.byteLength / 1024).toFixed(0)} KB de ${(app.size / 1024).toFixed(0)} KB).` : 'El mapa de memoria no es el esperado: no se habilita la grabación.'}</p>`;
+  } catch (e) { log('Error: ' + e.message); setStatus('sBackup', 'El respaldo falló: ' + e.message, 'bad'); }
+  finally { st.busy = false; refresh(); }
+};
+
+async function writeAndVerify(bytes, addr, md5, barId, statusId) {
+  await st.loader.writeFlash({ fileArray: [{ data: bytes, address: addr }], flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep',
+    eraseAll: false, compress: true, reportProgress: (_i, w, t) => { $(barId).style.width = (w / t * 100).toFixed(1) + '%'; } });
+  setStatus(statusId, 'Comprobando lo grabado…');
+  const got = await st.loader.flashMd5sum(addr, bytes.length);
+  return got.toLowerCase() === md5.toLowerCase();
+}
+
+$('bFlash').onclick = async () => {
+  st.busy = true; refresh();
+  try {
+    setStatus('sFlash', 'Descargando el firmware…');
+    const fw = new Uint8Array(await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer());
+    if (fw[0] !== 0xE9) throw new Error('el archivo de firmware no es una imagen válida');
+    setStatus('sFlash', 'Grabando… no desconectes la placa.');
+    const ok = await writeAndVerify(fw, APP_ADDR, FW_MD5, 'pFlash', 'sFlash');
+    if (!ok) throw new Error('lo grabado no coincide. Grabá de nuevo o restaurá el respaldo.');
+    setStatus('sFlash', 'Grabado y comprobado byte a byte. Ahora reiniciá la placa.', 'ok');
+  } catch (e) { log('Error: ' + e.message); setStatus('sFlash', 'Falló: ' + e.message, 'bad'); }
+  finally { st.busy = false; refresh(); }
+};
+
+$('bReset').onclick = async () => {
+  try { await st.loader.after('hard_reset'); await st.transport.disconnect(); log('Placa reiniciada.'); } catch (e) { log('Reinicio: ' + e.message); }
+  st.loader = null; refresh();
+  setStatus('sConnect', 'Placa reiniciada. Desconectala de la Mac y volvé a enchufar el TONEX.', 'ok');
+};
+
+$('fRestore').onchange = refresh;
+$('bRestore').onclick = async () => {
+  const f = $('fRestore').files[0]; if (!f) return;
+  st.busy = true; refresh();
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (bytes.length !== st.flashBytes) throw new Error(`el respaldo mide ${bytes.length} bytes y la memoria ${st.flashBytes}`);
+    const md5 = await md5hex(bytes);
+    setStatus('sRestore', 'Restaurando… no desconectes la placa.');
+    const ok = await writeAndVerify(bytes, 0, md5, 'pRestore', 'sRestore');
+    setStatus('sRestore', ok ? 'Respaldo restaurado y comprobado. Reiniciá la placa.' : 'La comprobación no coincide: repetí la restauración.', ok ? 'ok' : 'bad');
+  } catch (e) { log('Error: ' + e.message); setStatus('sRestore', 'Falló: ' + e.message, 'bad'); }
+  finally { st.busy = false; refresh(); }
+};
+
+// MD5 (RFC 1321), solo para comprobar una restauración completa.
+async function md5hex(bytes) {
+  const K = new Uint32Array(64), S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0;
+  const len = bytes.length, n = ((len + 8) >>> 6) + 1, m = new Uint8Array(n * 64);
+  m.set(bytes); m[len] = 0x80;
+  const dv = new DataView(m.buffer); dv.setUint32(n * 64 - 8, (len * 8) >>> 0, true); dv.setUint32(n * 64 - 4, Math.floor(len / 2 ** 29), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  for (let blk = 0; blk < n; blk++) {
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; } else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; } else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + dv.getUint32(blk * 64 + g * 4, true)) >>> 0;
+      A = D; D = C; C = B;
+      const s = S[(i >> 4) * 4 + (i % 4)]; B = (B + ((F << s) | (F >>> (32 - s)))) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  return [a0, b0, c0, d0].map(x => Array.from({ length: 4 }, (_, i) => ((x >>> (8 * i)) & 255).toString(16).padStart(2, '0')).join('')).join('');
+}
+window.__md5hex = md5hex;
+refresh();
+</script>
+</body>
+</html>
