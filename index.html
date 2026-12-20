@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#090b0f">
 <title>TONEX Remote</title>
-<meta name="tonex-build" content="20261220184936">
+<meta name="tonex-build" content="20261220185248">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -136,10 +136,9 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
   background:
     linear-gradient(172deg,#ffffff59 0%,#ffffff1f 14%,transparent 30%,transparent 62%,#ffffff12 78%,transparent 86%),
     radial-gradient(140% 90% at 20% -10%,#ffffff40,transparent 50%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.6' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -.55'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
     linear-gradient(165deg,color-mix(in srgb,var(--c) 85%,#fff 22%) 0%,var(--c) 38%,color-mix(in srgb,var(--c) 70%,#000) 78%,color-mix(in srgb,var(--c) 50%,#000) 100%);
-  background-blend-mode:normal,normal,overlay,soft-light,normal;
+  background-blend-mode:normal,normal,soft-light,normal;
   box-shadow:
     inset 0 1.5px 0 #ffffff8c, inset 1.5px 0 0 #ffffff2e, inset -1.5px 0 0 #00000059, inset 0 -3px 0 #00000080,
     inset 0 0 0 1px #0000004d, 0 1px 0 #ffffff14, 0 7px 0 #000, 0 12px 20px #000e}
@@ -160,7 +159,7 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
     radial-gradient(circle at 38% 28%,#ffffff 0 9%,transparent 26%),
     radial-gradient(circle at 50% 55%,transparent 52%,#0000004d 72%),
     conic-gradient(from 10deg,#f5f6f8,#9aa0a7,#ffffff,#727780,#e7eaee,#8a9098,#fbfbfc,#9aa0a7,#f5f6f8);
-  box-shadow:0 0 0 2px #1a1b1d,0 0 0 4px #9aa0a7,0 0 0 5px #000,0 4px 6px #000d}
+  box-shadow:0 0 0 1.5px #1a1b1d,0 0 0 2.5px #9aa0a7,0 0 0 3.5px #000,0 3px 5px #000d}
 .fs:active{transform:scale(.94)}
 .pick{box-shadow:inset 0 0 0 1px #ffffff10,inset 0 6px 18px #000c,0 1px 0 #ffffff1a}
 .pick::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(170deg,#ffffff1c 0%,#ffffff08 30%,transparent 45%)}
@@ -283,15 +282,16 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
   .pedal{height:104px;padding:9px 4px 7px;gap:5px;border-radius:9px}
   .pedal strong{font-size:9.5px;padding:2px 4px}
   .led{width:13px;height:13px}.led::after{width:8px;height:8px}
-  .mini{width:22px;height:22px}.mini::after{height:7px;top:2px;transform-origin:50% 9px}
-  .fs{width:26px;height:26px}
+  .mini{width:17px;height:17px}.mini::after{height:6px;top:1px;width:1.5px;transform-origin:50% 7.5px}
+  .fs{width:21px;height:21px}
+  .pedal{height:96px}
   .legend{font-size:11.5px;margin-top:8px}
   .extras{gap:8px;margin-top:10px}#gBtn{min-height:48px;font-size:14px}
   .ctl-head{padding:0 8px}#cTitle{font-size:20px}
   .choice{padding:6px 8px;margin-top:8px}.choice select{min-height:38px;font-size:15px}
   #knobs{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
   .knob{padding:8px 2px;gap:4px;border-radius:10px}.knob .t{font-size:9.5px;min-height:22px;letter-spacing:1px}
-  .dial{width:50px;height:50px}.dial::before{inset:5px}.dial::after{inset:11px}.dial i{top:6px;height:14px;transform-origin:50% 19px}
+  .dial{width:42px;height:42px}.dial::before{inset:4px}.dial::after{inset:9px}.dial i{top:5px;height:11px;width:2.5px;transform-origin:50% 16px}
   .knob b{font-size:15px;min-width:54px;padding:2px 6px}
   .pm button{width:34px;height:30px;font-size:16px}
   #cMsg{font-size:12px;margin-top:8px}
