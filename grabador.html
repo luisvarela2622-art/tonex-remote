@@ -78,7 +78,7 @@ const FW_URL = 'firmware/TonexController_N16R8_estado_v1.bin';
 const FW_MD5 = '0b8befaa202b928e1960213b6f185ae0';
 const APP_ADDR = 0x10000;
 const $ = id => document.getElementById(id);
-const st = { loader: null, transport: null, chip: '', flashBytes: 0, backupOk: false, partsOk: false, busy: false };
+const st = { port: null, loader: null, transport: null, chip: '', flashBytes: 0, backupOk: false, partsOk: false, busy: false };
 
 const term = { clean() {}, writeLine(s) { log(s); }, write(s) { log(s); } };
 function log(s) { const el = $('log'); el.textContent += String(s).replace(/\r/g, '') + '\n'; el.scrollTop = el.scrollHeight; }
@@ -118,6 +118,7 @@ $('bConnect').onclick = async () => {
   try {
     st.busy = true; refresh();
     const port = await navigator.serial.requestPort();
+    st.port = port;
     st.transport = new Transport(port, false);
     st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false });
     st.chip = await st.loader.main();
@@ -133,18 +134,67 @@ $('bConnect').onclick = async () => {
   } finally { st.busy = false; refresh(); }
 };
 
+// Lectura por tramos: búfer fijo, confirma cada paquete y compara el MD5 que
+// manda la placa al final de cada tramo. Si un tramo falla, reconecta y repite.
+const CHUNK = 256 * 1024;
+async function connectLoader(baud) {
+  try { await st.transport?.disconnect(); } catch {}
+  await new Promise(r => setTimeout(r, 300));
+  st.transport = new Transport(st.port, false);
+  st.loader = new ESPLoader({ transport: st.transport, baudrate: baud, terminal: term, debugLogging: false });
+  st.chip = await st.loader.main();
+}
+async function readChunk(addr, len, onProg) {
+  const L = st.loader, T = st.transport;
+  let p = L._appendArray(L._intToByteArray(addr), L._intToByteArray(len));
+  p = L._appendArray(p, L._intToByteArray(4096));
+  p = L._appendArray(p, L._intToByteArray(16));
+  await L.checkCommand('read flash', L.ESP_READ_FLASH, p);
+  const out = new Uint8Array(len); let got = 0;
+  while (got < len) {
+    const pkt = await T.read(5000);
+    if (!(pkt instanceof Uint8Array)) throw new Error('lectura incompleta');
+    if (!pkt.length) continue;
+    if (got + pkt.length > len) throw new Error('llegaron datos de más');
+    out.set(pkt, got); got += pkt.length;
+    await T.write(L._intToByteArray(got));
+    onProg(got);
+  }
+  const dig = await T.read(5000);
+  if (!(dig instanceof Uint8Array) || dig.length !== 16) throw new Error('falta la suma de control del tramo');
+  if (hex(dig) !== await md5hex(out)) throw new Error('la suma de control del tramo no coincide');
+  return out;
+}
+
 $('bBackup').onclick = async () => {
   st.busy = true; st.backupOk = st.partsOk = false; refresh();
   try {
-    setStatus('sBackup', 'Leyendo la memoria… no desconectes la placa.');
-    const total = st.flashBytes;
-    const data = await st.loader.readFlash(0, total, (_pkt, got) => { $('pBackup').style.width = (got / total * 100).toFixed(1) + '%'; });
-    if (data.length !== total) throw new Error(`se leyeron ${data.length} de ${total} bytes`);
+    const total = st.flashBytes, data = new Uint8Array(total);
+    const bauds = [460800, 460800, 230400, 115200, 115200];
+    let bi = 0, retries = 0;
+    for (let addr = 0; addr < total; ) {
+      const len = Math.min(CHUNK, total - addr);
+      try {
+        const part = await readChunk(addr, len, got => {
+          const pct = (addr + got) / total * 100;
+          $('pBackup').style.width = pct.toFixed(1) + '%';
+          setStatus('sBackup', `Leyendo la memoria… ${pct.toFixed(0)} % (no desconectes la placa)`);
+        });
+        data.set(part, addr); addr += len; retries = 0;
+      } catch (e) {
+        retries++;
+        log(`Tramo 0x${addr.toString(16)} falló (${e.message}). Reintento ${retries}.`);
+        if (retries > 8) throw new Error('la placa dejó de responder varias veces seguidas');
+        bi = Math.min(bi + 1, bauds.length - 1);
+        setStatus('sBackup', `Reconectando con la placa (intento ${retries})…`);
+        await connectLoader(bauds[bi]);
+      }
+    }
     const sha = hex(await crypto.subtle.digest('SHA-256', data));
     const name = `respaldo_placa_tonex_${stamp()}.bin`;
     download(data, name);
     st.backupOk = true;
-    setStatus('sBackup', `Respaldo descargado: ${name} (${(total / 1048576).toFixed(0)} MB). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
+    setStatus('sBackup', `Respaldo descargado: ${name} (${(total / 1048576).toFixed(0)} MB, cada tramo comprobado). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
     log('Respaldo SHA-256 ' + sha);
     const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
     const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
