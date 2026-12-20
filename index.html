@@ -432,6 +432,8 @@ if (typeof module !== 'undefined') module.exports.decodeNames = decodeNames;
   const C = (labels, raw) => labels.map((label, i) => ({ label, midi: raw ? i : (i ? 127 : 0) }));
   const F = (o) => Object.assign({ step: 1, unit: '', choices: [], variant: null, sync: null, hint: '' }, o);
   TONEX_FIELDS.push(
+    F({ id: 'amp.power', label: 'Amplificador', panel: 'AMP', cc: 105, min: 0, max: 1, choices: C(['Apagado', 'Encendido']), param: 18,
+        hint: 'Necesita el firmware de la placa estado v4 o posterior.' }),
     F({ id: 'cab.power', label: 'Cabina', panel: 'CAB', cc: 117, min: 0, max: 1, choices: C(['Encendida', 'Apagada']), param: 112,
         hint: 'En el TONEX ONE la cabina se prende y apaga para todos los presets (simulación de cabina global).' }),
     F({ id: 'cab.type', label: 'Tipo de cabina', panel: 'CAB', cc: null, min: 0, max: 2, choices: C(['Tone Model', 'VIR', 'Desactivada'], true), param: 24, readonly: true }),
@@ -755,11 +757,11 @@ $('next').onclick = () => sendPreset(app.requested + 1);
 $('pSel').onchange = e => sendPreset(Number(e.target.value));
 $('board').onclick = e => { const t = e.target.closest('[data-toggle]'); if (t) { togglePower(t.dataset.toggle); return; } const b = e.target.closest('[data-p]'); if (b) { app.panel = b.dataset.p; app.focus = null; app.dragOrigin = {}; render(); } };
 $('gBtn').onclick = () => { app.panel = 'GLOBAL'; app.focus = null; app.dragOrigin = {}; render(); };
-const POWER = { GATE: 'gate.power', COMP: 'comp.power', MOD: 'mod.power', DELAY: 'delay.power', REVERB: 'reverb.power', CAB: 'cab.power' };
+const POWER = { AMP: 'amp.power', GATE: 'gate.power', COMP: 'comp.power', MOD: 'mod.power', DELAY: 'delay.power', REVERB: 'reverb.power', CAB: 'cab.power' };
 function togglePower(p) {
   app.panel = p; app.focus = null; app.dragOrigin = {};
   const f = POWER[p] && fieldById(POWER[p]);
-  if (!f) { $('cMsg').textContent = p === 'EQ' ? 'El EQ no tiene interruptor.' : 'El AMP no se puede apagar por Bluetooth: el firmware no tiene orden para eso.'; render(); return; }
+  if (!f) { $('cMsg').textContent = 'El EQ no tiene interruptor.'; render(); return; }
   if (!canSend()) { render(); return; }
   let cur = readValue(f) ?? app.drafts[f.id];
   if (cur === null || cur === undefined) {
