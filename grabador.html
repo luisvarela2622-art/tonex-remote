@@ -117,7 +117,8 @@ $('bConnect').onclick = async () => {
   if (!navigator.serial) { setStatus('sConnect', 'Este navegador no puede usar el USB. Abrí esta página en Chrome de computadora.', 'bad'); return; }
   try {
     st.busy = true; refresh();
-    const port = await navigator.serial.requestPort();
+    const granted = await navigator.serial.getPorts();
+    const port = granted.length === 1 ? granted[0] : await navigator.serial.requestPort();
     st.port = port;
     st.transport = new Transport(port, false);
     st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false });
