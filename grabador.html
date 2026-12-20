@@ -160,9 +160,9 @@ async function read1k(addr) {
   p = L._appendArray(p, L._intToByteArray(1024));
   p = L._appendArray(p, L._intToByteArray(1));
   await L.checkCommand('read flash', L.ESP_READ_FLASH, p);
-  const pk = await T.read(1500);
+  const pk = await T.read(6000);
   await T.write(L._intToByteArray(pk.length));
-  const dg = await T.read(1500);
+  const dg = await T.read(6000);
   if (pk.length !== 1024 || dg.length !== 16) throw new Error('paquete incompleto');
   if (hex(dg) !== await md5hex(pk)) throw new Error('suma del paquete no coincide');
   return pk;
