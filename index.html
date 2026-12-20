@@ -201,7 +201,7 @@ if (typeof module !== 'undefined') module.exports = { TONEX_FIELDS, TONEX_PRESET
 const TS = {
   STATUS_UUID: 'c6ffecef-eaa4-4005-b9d8-7b5fcb03f2c3',
   PARAMS_UUID: '81347abb-1f23-464c-802c-beb662283fcf',
-  NAMES_UUID: '5b1d3c2a-7e4f-4a9b-9c61-2d8e0f4b7a15', NAMES_LEN: 6 + 20 * 32 + 2,
+  NAMES_UUID: '5b1d3c2a-7e4f-4a9b-9c61-2d8e0f4b7a15',
   STATUS_LEN: 20, PARAMS_COUNT: 117, PARAMS_LEN: 12 + 117 * 4 + 2, WINDOW: 2.5,
   VALID: 1, USB: 2, TONEX_ONE: 4, READING: 8, GLOBALS: 16,
   BLOCK: { GATE: 1, COMP: 2, AMP: 4, MOD: 8, DELAY: 16, REVERB: 32, CAB: 64, EQ: 128 }
@@ -365,14 +365,19 @@ function fieldDisplay(f, value) {
 if (typeof module !== 'undefined') module.exports = { TS, crc16, decodeStatus, decodeParams, lightFor, usable, blockForParam,
   PedalTracker, midiProgramChange, midiControl, fieldMidi, fieldBounded, fieldInitial, fieldDisplay };
 
-// Nombres de presets que lee la placa del pedal: "TN", v1, 20, seq, 20 x 32 bytes, CRC.
+// Nombres de presets que lee la placa del pedal (v2, entra en una lectura BLE de 512 bytes):
+// "TN", 2, 20, seq u16 LE, por nombre: largo (0..24) + bytes UTF-8, CRC-16 LE.
 function decodeNames(b) {
-  if (!b || b.length !== TS.NAMES_LEN || b[0] !== 0x54 || b[1] !== 0x4E || b[2] !== 1 || b[3] !== 20 || !crcOk(b)) return null;
+  if (!b || b.length < 8 || b.length > 512 || b[0] !== 0x54 || b[1] !== 0x4E || b[2] !== 2 || b[3] !== 20 || !crcOk(b)) return null;
   const dec = new TextDecoder('utf-8', { fatal: false }), out = [];
+  let p = 6;
   for (let i = 0; i < 20; i++) {
-    const raw = b.subarray(6 + i * 32, 6 + (i + 1) * 32), z = raw.indexOf(0);
-    out.push(dec.decode(z < 0 ? raw : raw.subarray(0, z)).replace(/[\u0000-\u001f]/g, '').trim());
+    const n = b[p++];
+    if (n > 24 || p + n > b.length - 2) return null;
+    out.push(dec.decode(b.subarray(p, p + n)).replace(/[\u0000-\u001f]/g, '').trim());
+    p += n;
   }
+  if (p !== b.length - 2) return null;
   return { seq: b[4] | (b[5] << 8), names: out };
 }
 if (typeof module !== 'undefined') module.exports.decodeNames = decodeNames;
