@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#090b0f">
 <title>TONEX Remote</title>
-<meta name="tonex-build" content="20261220190311">
+<meta name="tonex-build" content="20261220190748">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -53,7 +53,8 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
 </style>
 <header>
   <h1><b>TONEX</b> REMOTE</h1>
-  <button id="bt" aria-label="Conectar por Bluetooth"><i></i><span id="btText">Conectar</span></button>
+  <div class="hbtns"><button id="gBtn" class="hb" aria-pressed="false">GLOBAL</button><button id="moreBtn" class="hb" aria-label="Más opciones" aria-expanded="false">⋯</button>
+  <button id="bt" aria-label="Conectar por Bluetooth"><i></i><span id="btText">Conectar</span></button></div>
 </header>
 
 <style>
@@ -214,7 +215,7 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
 .pm button:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 1px 0 #ffffff22}
 #cMsg{margin:12px 4px 0;font-size:13px;color:var(--muted)}
 </style>
-<section class="plate screwed" aria-live="polite">
+<section class="plate screwed" id="ctl" aria-live="polite">
   <div class="ctl-head"><h2 id="cTitle">AMP</h2><span class="small muted">CONTROLES</span></div>
   <div id="choices"></div>
   <div id="knobs"></div>
@@ -239,8 +240,8 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
 #all .kv b{font:400 15px/1.3 "Share Tech Mono",ui-monospace,monospace;text-align:right}
 #all .kv b.read{color:var(--lcd)}#all .kv b.prep{color:#6c6355}#all .kv b.edit{color:#fff}
 </style>
+<div id="sheet" class="sheet" hidden><div class="sheet-in"><div class="sheet-head"><b>MÁS OPCIONES</b><button id="sheetClose" class="hb" aria-label="Cerrar">✕</button></div>
 <div class="extras">
-  <div class="plate"><button id="gBtn" aria-pressed="false">GLOBAL</button></div>
   <div class="plate slots">
     <h4>SLOTS DEL PEDAL</h4>
     <div class="row2"><select id="slotSel" aria-label="Preset para el slot"></select>
@@ -268,6 +269,7 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
   <p class="note" id="diag"></p>
   <div id="log" aria-label="Registro"></div>
 </details>
+</div></div>
 <style>
 /* Celular: todo más compacto */
 @media (max-width:520px){
@@ -336,6 +338,61 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
 @media (max-width:520px){#board{gap:10px;padding:12px}#board .pedal{padding:10px 4px 12px}#board .pedal strong{font-size:11px}
   #board .mini{width:36px;height:36px}#board .mini::after{top:4px;height:10px;width:2px;margin-left:-1px;transform-origin:50% 14px}
   #board .led{width:13px;height:13px}#board .led::after{width:8px;height:8px}}
+</style>
+<style>
+.hbtns{display:flex;gap:6px;align-items:center}
+.hbtns #gBtn{width:auto;min-height:38px}
+.hb{min-height:38px;min-width:38px;padding:0 10px;border-radius:19px;border:1px solid #000;background:linear-gradient(#30343b,#1b1e23);
+  box-shadow:inset 0 1px 0 #ffffff22,0 3px 8px #0009;font:700 12px/1 Inter,sans-serif;letter-spacing:1.5px;color:#d8dce2}
+#gBtn[aria-pressed=true]{color:var(--amber)}
+#moreBtn{font-size:18px;letter-spacing:0}
+.sheet{position:fixed;inset:0;z-index:20;background:#000a;display:flex;align-items:flex-end;justify-content:center}
+.sheet[hidden]{display:none}
+.sheet-in{width:100%;max-width:640px;max-height:88dvh;overflow:auto;background:#121418;border-radius:18px 18px 0 0;padding:12px 12px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px #000}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 6px;letter-spacing:3px;font-size:12px;color:#9aa3b0}
+.sheet .extras{display:block;margin-top:0}
+/* Celular: todo entra en una pantalla, sin scrollear la página */
+@media (max-width:520px){
+  html,body{height:100%;overflow:hidden}
+  body{padding:0 8px}
+  main{height:100dvh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+  header{flex:none;padding:calc(6px + env(safe-area-inset-top)) 0 6px}
+  h1{font-size:15px;letter-spacing:1px}
+  .hb,#bt{min-height:32px;font-size:11px;padding:0 9px}#moreBtn{min-width:32px;font-size:16px}
+  #btText{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main>.plate[aria-label=Preset]{flex:none;margin-top:4px;padding:6px 8px}
+  .preset{grid-template-columns:34px 1fr 34px;gap:6px}.arrow{font-size:20px}
+  .pick{min-height:46px;padding:4px 10px;gap:8px}#pNum{font-size:28px}#pName{font-size:14px;-webkit-line-clamp:1}.pick small{display:none}
+  .state{margin-top:4px;font-size:11px}.state i{width:6px;height:6px}
+  .board-title,.legend{display:none}
+  #board{flex:none;margin-top:8px;gap:7px;padding:8px}
+  #board .pedal{aspect-ratio:auto;height:70px;padding:7px 3px 7px;border-radius:11px}
+  #board .pedal strong{font-size:10px;letter-spacing:1px}
+  #board .mini{width:28px;height:28px}#board .mini::after{top:3px;height:8px;width:2px;margin-left:-1px;transform-origin:50% 11px}
+  #board .led{width:11px;height:11px}#board .led::after{width:7px;height:7px}
+  #ctl{flex:1 1 auto;min-height:0;margin-top:8px;padding:8px;display:flex;flex-direction:column}
+  #ctl .ctl-head{flex:none;padding:0 4px}#cTitle{font-size:16px}#ctl .ctl-head .small{font-size:9px}
+  #choices,#knobs,#cMsg{flex:none}
+  #ctl{overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #choices{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .choice{margin-top:6px;padding:4px 8px;flex-direction:column;align-items:stretch;gap:2px}
+  .choice label{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#9aa3b0}
+  .choice select{min-height:30px;font-size:13px;max-width:none;width:100%;padding:0 6px}
+  .choice .muted,.choice .sync{display:none}
+  #ctl.screwed::before,#ctl.screwed::after{display:none}
+  .hbtns #gBtn{min-height:32px;padding:0 9px;font-size:11px}
+  h1 b+*{display:none}
+  .choice[data-power]{display:none}
+  .note{font-size:11px;margin:4px 2px}
+  .ro{grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.ro div{padding:4px 8px}.ro b{font-size:13px}.ro small{display:none}
+  #knobs{grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px}
+  .knob{padding:5px 1px 5px;gap:3px;border-radius:9px}
+  .knob .t{font-size:8.5px;min-height:20px;letter-spacing:.5px}
+  .dial{width:34px;height:34px}.dial::before{inset:3px}.dial::after{inset:7px}.dial i{top:4px;height:9px;width:2px;margin-left:-1px;transform-origin:50% 13px}
+  .knob b{font-size:12px;min-width:44px;padding:1px 4px}
+  .pm{gap:4px}.pm button{width:26px;height:24px;font-size:14px;border-radius:6px}
+  #cMsg{font-size:10.5px;margin-top:6px}
+}
 </style>
 </main>
 
@@ -825,7 +882,7 @@ function renderControls() {
     : app.panel === 'GLOBAL' ? '<p class="note">Ajustes globales del pedal: valen para todos los presets.</p>' : '';
   $('choices').innerHTML = note + roHtml + fs.filter(f => f.choices.length && !f.readonly).map(f => {
     const v = value(f), src = source(f);
-    return `<div class="choice"><label for="c_${f.id}">${esc(f.label)}</label>
+    return `<div class="choice"${f.id.endsWith('.power') ? ' data-power' : ''}><label for="c_${f.id}">${esc(f.label)}</label>
       <select id="c_${f.id}" data-f="${f.id}" ${on && syncMet(f) ? '' : 'disabled'} style="color:${src === 'edit' || app.focus === f.id ? 'var(--amber)' : src === 'read' ? '#fff' : 'var(--muted)'}">
       ${f.choices.map((c, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
       ${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ''}${f.id.endsWith('.sync') ? `<div class="sync">Si la placa no informa Sync, verificalo en el pedal: <button data-sync="${f.id}" ${app.connected ? '' : 'disabled'}>Verifiqué Sync ${esc(fieldDisplay(f, v))}</button></div>` : ''}</div>`;
@@ -881,6 +938,9 @@ $('prev').onclick = () => sendPreset(app.requested - 1);
 $('next').onclick = () => sendPreset(app.requested + 1);
 $('pSel').onchange = e => sendPreset(Number(e.target.value));
 $('board').onclick = e => { const t = e.target.closest('[data-toggle]'); if (t) { togglePower(t.dataset.toggle); return; } const b = e.target.closest('[data-p]'); if (b) { app.panel = b.dataset.p; app.focus = null; app.dragOrigin = {}; render(); } };
+$('moreBtn').onclick = () => { $('sheet').hidden = false; $('moreBtn').setAttribute('aria-expanded', 'true'); };
+$('sheetClose').onclick = () => { $('sheet').hidden = true; $('moreBtn').setAttribute('aria-expanded', 'false'); };
+$('sheet').onclick = e => { if (e.target === $('sheet')) $('sheetClose').onclick(); };
 $('gBtn').onclick = () => { app.panel = 'GLOBAL'; app.focus = null; app.dragOrigin = {}; render(); };
 const POWER = { AMP: 'amp.power', GATE: 'gate.power', COMP: 'comp.power', MOD: 'mod.power', DELAY: 'delay.power', REVERB: 'reverb.power', CAB: 'cab.power' };
 function togglePower(p) {
