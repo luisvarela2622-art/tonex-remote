@@ -173,6 +173,22 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
 #log{font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:220px;overflow:auto;background:#000a;border-radius:10px;padding:8px;color:#b9c3d0;box-shadow:inset 0 2px 6px #000}
 .note{font-size:13px;color:var(--muted)}
 </style>
+<style>
+#all .sec{margin-top:12px;padding:10px 12px;border-radius:12px;background:#0000004d;box-shadow:inset 0 1px 3px #000c,0 1px 0 #ffffff10}
+#all h3{margin:0 0 6px;font:800 14px/1 Archivo,sans-serif;font-stretch:112%;letter-spacing:2px;display:flex;align-items:center;gap:8px}
+#all h3 .led{width:12px;height:12px}#all h3 .led::after{width:7px;height:7px}
+#all h3 em{font:600 11px/1 Inter,sans-serif;font-style:normal;letter-spacing:.5px;color:var(--muted);text-transform:none}
+#all .kv{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px}
+#all .kv span:nth-child(odd){color:#cfd4db}
+#all .kv b{font:400 15px/1.3 "Share Tech Mono",ui-monospace,monospace;text-align:right}
+#all .kv b.read{color:var(--lcd)}#all .kv b.prep{color:#6c6355}#all .kv b.edit{color:#fff}
+</style>
+<details class="plate" id="all">
+  <summary>Todos los valores del preset (para comparar con TONEX Editor)</summary>
+  <p class="note" id="allHead"></p>
+  <div id="allBody"></div>
+</details>
+
 <details class="plate" id="more">
   <summary>Bluetooth, canal MIDI y ayuda</summary>
   <div class="row">
@@ -627,6 +643,18 @@ function renderControls() {
       <div class="pm"><button data-step="-1" data-f="${f.id}" ${ok ? '' : 'disabled'} aria-label="Bajar ${esc(f.label)}">−</button><button data-step="1" data-f="${f.id}" ${ok ? '' : 'disabled'} aria-label="Subir ${esc(f.label)}">+</button></div></div>`;
   }).join('');
 }
+function renderAll() {
+  if (!$('all').open) return;
+  const s = app.tracker.status, n = app.requested;
+  $('allHead').textContent = `Preset ${n} · ${presetName(n)}. Naranja: leído del pedal. Gris: sin datos (no se leyó). Blanco: editado en la app y todavía no releído.`;
+  const lightTxt = { on: 'encendido', off: 'apagado', unknown: 'sin datos', na: 'sin interruptor' };
+  $('allBody').innerHTML = ORDER.map(p => {
+    const l = app.tracker.light(p);
+    const rows = p === 'CAB' ? '<span>Tipo y bypass</span><b class="' + (l === 'unknown' ? 'prep' : 'read') + '">' + lightTxt[l] + '</b>'
+      : fieldsIn(p).map(f => { const src = source(f); return `<span>${esc(f.label)}</span><b class="${src}">${src === 'prep' ? '—' : esc(fieldDisplay(f, value(f)))}</b>`; }).join('');
+    return `<div class="sec"><h3 style="--n:${NEON[p]};color:${NEON[p]}"><span class="led ${l}"></span>${p} <em>${lightTxt[l]}</em></h3><div class="kv">${rows}</div></div>`;
+  }).join('');
+}
 function render() {
   const n = app.requested;
   $('pNum').textContent = n; $('pName').textContent = presetName(n);
@@ -636,7 +664,7 @@ function render() {
   $('bt').classList.toggle('on', app.connected); $('btText').textContent = app.connected ? 'Conectado' : 'Conectar';
   $('state').classList.toggle('ok', app.tracker.confirmedPreset !== null); $('stateText').textContent = statusText();
   $('diag').textContent = app.connected ? `Placa: ${app.device?.name || 'sin nombre'} · canal de estado: ${app.statusAvail ? 'disponible' : 'no disponible'} · nombres: ${app.namesChr ? (app.namesFromBoard ? 'leídos del pedal' : 'disponible') : 'no disponible (olvidá TnxBT en Bluetooth de la Mac y volvé a conectar)'}` : '';
-  if (!dragging) { renderBoard(); renderControls(); }
+  if (!dragging) { renderBoard(); renderControls(); renderAll(); }
 }
 
 // ---------- eventos ----------
@@ -645,6 +673,7 @@ fillPresetSelect();
 $('chan').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">Canal ${i + 1}</option>`).join('');
 $('bt').onclick = () => { if (app.connected) $('more').open = true; else connect(false); };
 $('btAll').onclick = () => connect(true);
+$('all').addEventListener('toggle', renderAll);
 $('btOff').onclick = disconnect;
 $('chan').onchange = e => { app.channel = Number(e.target.value); };
 $('prev').onclick = () => sendPreset(app.requested - 1);
