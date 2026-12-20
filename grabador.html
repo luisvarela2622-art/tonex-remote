@@ -121,7 +121,7 @@ $('bConnect').onclick = async () => {
     const port = granted.length === 1 ? granted[0] : await navigator.serial.requestPort();
     st.port = port;
     st.transport = new Transport(port, false);
-    st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false });
+    st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false, serialOptions: { bufferSize: 1 << 20 } });
     st.chip = await st.loader.main();
     const size = await st.loader.detectFlashSize();
     st.flashBytes = sizeToBytes(size);
@@ -142,14 +142,14 @@ async function connectLoader(baud) {
   try { await st.transport?.disconnect(); } catch {}
   await new Promise(r => setTimeout(r, 300));
   st.transport = new Transport(st.port, false);
-  st.loader = new ESPLoader({ transport: st.transport, baudrate: baud, terminal: term, debugLogging: false });
+  st.loader = new ESPLoader({ transport: st.transport, baudrate: baud, terminal: term, debugLogging: false, serialOptions: { bufferSize: 1 << 20 } });
   st.chip = await st.loader.main();
 }
 async function readChunk(addr, len, onProg) {
   const L = st.loader, T = st.transport;
   let p = L._appendArray(L._intToByteArray(addr), L._intToByteArray(len));
   p = L._appendArray(p, L._intToByteArray(4096));
-  p = L._appendArray(p, L._intToByteArray(16));
+  p = L._appendArray(p, L._intToByteArray(4));
   await L.checkCommand('read flash', L.ESP_READ_FLASH, p);
   const out = new Uint8Array(len); let got = 0;
   while (got < len) {
@@ -159,7 +159,7 @@ async function readChunk(addr, len, onProg) {
     if (got + pkt.length > len) throw new Error('llegaron datos de más');
     out.set(pkt, got); got += pkt.length;
     await T.write(L._intToByteArray(got));
-    onProg(got);
+    if ((got & 0xFFFF) === 0 || got === len) onProg(got);
   }
   const dig = await T.read(5000);
   if (!(dig instanceof Uint8Array) || dig.length !== 16) throw new Error('falta la suma de control del tramo');
