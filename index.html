@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#090b0f">
+<title>TONEX Remote</title>
+<meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#090b0f;--plate:#12161d;--line:#ffffff1f;--ink:#f2f2f2;--muted:#97a3b5;--amber:#ffb84d;--red:#ff4b3e;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:620px;margin:0 auto}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled,select:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.plate{background:linear-gradient(135deg,#181e28,#0f131a);border:1px solid var(--line);border-radius:20px;padding:12px;margin-top:12px}
+.muted{color:var(--muted)}
+small,.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;padding-top:12px}
+h1{margin:0;font:800 24px/1.05 Archivo,Inter,sans-serif;font-stretch:112%;letter-spacing:.5px}
+h1 b{color:var(--amber);font-weight:800}
+#bt{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;border:0;background:#ffffff12}
+#bt i{width:8px;height:8px;border-radius:50%;background:#6b7280}
+#bt.on i{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+</style>
+<header>
+  <h1><b>TONEX</b> REMOTE</h1>
+  <button id="bt" aria-label="Conectar por Bluetooth"><i></i><span id="btText">Conectar</span></button>
+</header>
+
+<style>
+.preset{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:4px}
+.arrow{height:48px;border:0;border-radius:14px;background:#ffffff0d;font-size:22px}
+.pick{display:flex;align-items:center;gap:12px;position:relative;min-height:56px;padding:0 8px}
+#pNum{font:800 34px/1 Archivo,sans-serif;color:var(--amber);font-variant-numeric:tabular-nums}
+#pName{font-weight:700;font-size:15px;line-height:1.2}
+.pick small{display:block;color:var(--muted);letter-spacing:1px;font-size:11px;font-weight:600}
+#pSel{position:absolute;inset:0;opacity:0;width:100%}
+.state{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--muted)}
+.state i{flex:none;width:6px;height:6px;border-radius:50%;background:#6b728080}
+.state.ok i{background:#3ddc84}
+</style>
+<section class="plate" aria-label="Preset">
+  <div class="preset">
+    <button class="arrow" id="prev" aria-label="Preset anterior">‹</button>
+    <div class="pick">
+      <span id="pNum">1</span>
+      <div><div id="pName">Preset</div><small>PRESET ▾</small></div>
+      <select id="pSel" aria-label="Elegir preset"></select>
+    </div>
+    <button class="arrow" id="next" aria-label="Preset siguiente">›</button>
+  </div>
+  <div class="state" id="state"><i></i><span id="stateText">Sin conexión con la placa.</span></div>
+</section>
+
+<style>
+.board-title{margin:18px 2px 8px;font-size:11px;letter-spacing:3px;font-weight:600;color:var(--muted)}
+#board{display:flex;flex-wrap:wrap;align-items:center;row-gap:16px}
+.wire{flex:0 0 10px;height:5px;background:#444b;border-top:2px solid #000;border-bottom:2px solid #000;margin-top:14px}
+.pedal{flex:0 0 68px;height:104px;border-radius:12px;border:3px solid #000;padding:6px 4px;display:flex;flex-direction:column;align-items:center;gap:5px;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--c) 90%,#fff 8%),color-mix(in srgb,var(--c) 70%,#000));box-shadow:inset 0 1px 0 #ffffff38,0 3px 6px #0008;position:relative}
+.pedal strong{font:800 11px/1 Inter,sans-serif;color:#fff;text-shadow:0 1px 1px #0009}
+.pedal.sel{outline:2px solid var(--n);outline-offset:3px;box-shadow:0 0 16px color-mix(in srgb,var(--n) 50%,transparent)}
+.led{width:14px;height:14px;border-radius:50%;background:#000;display:grid;place-items:center}
+.led::after{content:"";width:9px;height:9px;border-radius:50%;background:#111}
+.led.on::after{background:var(--n);box-shadow:0 0 5px var(--n),0 0 12px var(--n)}
+.led.off::after{background:#232323}
+.led.unknown::after{background:#0b0b0b;border:1px dashed #97a3b5aa;width:7px;height:7px}
+.led.na::after{background:#0b0b0b;width:7px;height:2px;border-radius:1px;box-shadow:0 0 0 1px #97a3b566}
+.mini{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#bbb,#555 60%,#222);border:2px solid #000;margin-top:auto;position:relative}
+.mini::after{content:"";position:absolute;left:50%;top:3px;width:2px;height:9px;background:#fff;transform:translateX(-50%) rotate(-15deg);transform-origin:50% 12px}
+.legend{margin:10px 2px 0;font-size:13px;color:var(--muted)}
+</style>
+<div class="board-title">PEDALERA</div>
+<div id="board" role="group" aria-label="Pedalera"></div>
+<p class="legend">Borde: sección elegida · Luz: estado leído del pedal · Punteada: sin datos · Raya: EQ no tiene interruptor</p>
+
+<style>
+.ctl-head{display:flex;justify-content:space-between;align-items:baseline}
+#cTitle{font:800 24px/1.05 Archivo,sans-serif;color:var(--amber);margin:0}
+.choice{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;margin-top:8px;border-radius:12px;background:#0000001f;flex-wrap:wrap}
+.choice label{font-weight:600;font-size:14px}
+.choice select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:#ffffff0a;padding:0 10px;max-width:60%}
+.sync{width:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.sync button{min-height:36px;border-radius:10px;border:1px solid var(--line);background:#ffffff0d;padding:0 10px;font-size:13px}
+#knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:10px}
+.knob{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:16px;background:linear-gradient(135deg,#ffffff09,#0000001a);border:1px solid #ffffff0a}
+.knob.focus{border-color:#ffb84d66}
+.knob .t{font-size:12px;font-weight:600;text-align:center;min-height:30px;line-height:1.2}
+.dial{width:56px;height:56px;border-radius:50%;touch-action:none;position:relative;background:repeating-conic-gradient(#333 0 3deg,#111 3deg 6deg);box-shadow:0 5px 8px #000a}
+.dial::before{content:"";position:absolute;inset:8px;border-radius:50%;background:conic-gradient(#aaa,#666,#bbb,#6a6a6a,#c0c0c0,#5d5d5d,#aaa);border:2px solid #000b}
+.dial i{position:absolute;left:50%;top:7px;width:3px;height:17px;margin-left:-1.5px;background:#f5f5f5;border-radius:2px;transform-origin:50% 21px;box-shadow:0 0 0 1px #0008}
+.dial[aria-disabled=true]{opacity:.4}
+.knob b{font:700 17px/1.1 Inter,sans-serif;font-variant-numeric:tabular-nums}
+.knob b.read{color:#fff}.knob b.prep{color:var(--muted)}.knob b.edit{color:var(--amber)}
+.pm{display:flex;gap:4px}
+.pm button{width:44px;height:36px;border:0;border-radius:10px;background:#ffffff0d;font-size:18px}
+#cMsg{margin:10px 2px 0;font-size:13px;color:var(--muted)}
+</style>
+<section class="plate" aria-live="polite">
+  <div class="ctl-head"><h2 id="cTitle">AMP</h2><span class="small muted">CONTROLES</span></div>
+  <div id="choices"></div>
+  <div id="knobs"></div>
+  <p id="cMsg">Mové una perilla y soltala para enviar.</p>
+</section>
+
+<style>
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.row button,.row select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:#ffffff0d;padding:0 14px}
+#log{font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:220px;overflow:auto;background:#0006;border-radius:10px;padding:8px;color:#b9c3d0}
+.note{font-size:13px;color:var(--muted)}
+</style>
+<details class="plate" id="more">
+  <summary>Bluetooth, canal MIDI y ayuda</summary>
+  <div class="row">
+    <button id="btAll">Buscar mostrando todos</button>
+    <button id="btOff">Desconectar</button>
+    <label for="chan" class="small">Canal MIDI</label>
+    <select id="chan" aria-label="Canal MIDI"></select>
+  </div>
+  <p class="note">Canal probado con tu placa: 1. Valores en blanco: leídos del pedal. En gris: preparados, sin lectura. En ámbar: los que estás editando. Enviar una orden no la confirma: la confirmación llega cuando la placa vuelve a leer el pedal.</p>
+  <p class="note">En iPhone esta página tiene que abrirse con Bluefy (Safari no permite Bluetooth en páginas web). En Mac o Android, con Chrome. Con el firmware actual de la placa no hay lectura: las luces quedan punteadas y los controles funcionan igual.</p>
+  <p class="note" id="diag"></p>
+  <div id="log" aria-label="Registro"></div>
+</details>
+</main>
+
+<script>
+// Generado desde MIDIControls.swift y FirmwareParamMap.swift (iPhone 0.11). No editar a mano.
+const TONEX_FIELDS = [{"id":"amp.gain","label":"Gain","panel":"AMP","cc":102,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":20},{"id":"amp.volume","label":"Volumen","panel":"AMP","cc":103,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":21},{"id":"amp.mix","label":"Mix","panel":"AMP","cc":104,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":null,"sync":null,"hint":"","param":22},{"id":"amp.presence","label":"Presence","panel":"AMP","cc":106,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":34},{"id":"amp.depth","label":"Depth","panel":"AMP","cc":107,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":35},{"id":"eq.bass","label":"Bass","panel":"EQ","cc":23,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":11},{"id":"eq.bassHz","label":"Bass Hz","panel":"EQ","cc":24,"min":75.0,"max":600.0,"step":1.0,"unit":"Hz","choices":[],"variant":null,"sync":null,"hint":"","param":12},{"id":"eq.mid","label":"Mid","panel":"EQ","cc":25,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":13},{"id":"eq.midHz","label":"Mid Hz","panel":"EQ","cc":27,"min":150.0,"max":5000.0,"step":1.0,"unit":"Hz","choices":[],"variant":null,"sync":null,"hint":"","param":15},{"id":"eq.midQ","label":"Mid Q","panel":"EQ","cc":26,"min":0.2,"max":3.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":14},{"id":"eq.treble","label":"Treble","panel":"EQ","cc":28,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":null,"sync":null,"hint":"","param":16},{"id":"eq.trebleHz","label":"Treble Hz","panel":"EQ","cc":29,"min":1000.0,"max":4000.0,"step":1.0,"unit":"Hz","choices":[],"variant":null,"sync":null,"hint":"","param":17},{"id":"eq.position","label":"Posición","panel":"EQ","cc":30,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Pre AMP","midi":0},{"label":"Post AMP","midi":127}],"variant":null,"sync":null,"hint":"","param":10},{"id":"gate.position","label":"Posición","panel":"GATE","cc":13,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Primero","midi":0},{"label":"Post AMP","midi":127}],"variant":null,"sync":null,"hint":"","param":0},{"id":"gate.power","label":"Gate","panel":"GATE","cc":14,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Apagado","midi":0},{"label":"Encendido","midi":127}],"variant":null,"sync":null,"hint":"","param":1},{"id":"gate.threshold","label":"Threshold","panel":"GATE","cc":15,"min":-100.0,"max":0.0,"step":1.0,"unit":"dB","choices":[],"variant":null,"sync":null,"hint":"","param":2},{"id":"gate.release","label":"Release","panel":"GATE","cc":16,"min":5.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":null,"sync":null,"hint":"","param":3},{"id":"gate.depth","label":"Depth","panel":"GATE","cc":17,"min":-100.0,"max":-20.0,"step":1.0,"unit":"dB","choices":[],"variant":null,"sync":null,"hint":"","param":4},{"id":"comp.position","label":"Posición","panel":"COMP","cc":22,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Primero","midi":0},{"label":"Post AMP","midi":127}],"variant":null,"sync":null,"hint":"","param":5},{"id":"comp.power","label":"Compresor","panel":"COMP","cc":18,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Apagado","midi":0},{"label":"Encendido","midi":127}],"variant":null,"sync":null,"hint":"","param":6},{"id":"comp.threshold","label":"Threshold","panel":"COMP","cc":19,"min":-40.0,"max":0.0,"step":1.0,"unit":"dB","choices":[],"variant":null,"sync":null,"hint":"","param":7},{"id":"comp.gain","label":"Make-up gain","panel":"COMP","cc":20,"min":-30.0,"max":10.0,"step":1.0,"unit":"dB","choices":[],"variant":null,"sync":null,"hint":"","param":8},{"id":"comp.attack","label":"Attack","panel":"COMP","cc":21,"min":1.0,"max":51.0,"step":1.0,"unit":"ms","choices":[],"variant":null,"sync":null,"hint":"","param":9},{"id":"mod.position","label":"Posición","panel":"MOD","cc":31,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Pre AMP","midi":0},{"label":"Post AMP","midi":127}],"variant":null,"sync":null,"hint":"","param":63},{"id":"mod.power","label":"Modulación","panel":"MOD","cc":32,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Apagado","midi":0},{"label":"Encendido","midi":127}],"variant":null,"sync":null,"hint":"","param":64},{"id":"mod.model","label":"Modelo","panel":"MOD","cc":33,"min":0.0,"max":4.0,"step":1.0,"unit":"","choices":[{"label":"Chorus","midi":0},{"label":"Tremolo","midi":1},{"label":"Phaser","midi":2},{"label":"Flanger","midi":3},{"label":"Rotary","midi":4}],"variant":null,"sync":null,"hint":"","param":65},{"id":"mod.chorus.sync","label":"Sync","panel":"MOD","cc":34,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":66},{"id":"mod.chorus.rate","label":"Rate libre","panel":"MOD","cc":35,"min":0.1,"max":10.0,"step":0.1,"unit":"Hz","choices":[],"variant":0,"sync":{"cc":34,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":68},{"id":"mod.chorus.note","label":"División sincronizada","panel":"MOD","cc":35,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":0,"sync":{"cc":34,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":67},{"id":"mod.chorus.depth","label":"Depth","panel":"MOD","cc":36,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":69},{"id":"mod.chorus.level","label":"Level","panel":"MOD","cc":37,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":70},{"id":"mod.tremolo.sync","label":"Sync","panel":"MOD","cc":38,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":71},{"id":"mod.tremolo.rate","label":"Rate libre","panel":"MOD","cc":39,"min":0.1,"max":10.0,"step":0.1,"unit":"Hz","choices":[],"variant":1,"sync":{"cc":38,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":73},{"id":"mod.tremolo.note","label":"División sincronizada","panel":"MOD","cc":39,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":1,"sync":{"cc":38,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":72},{"id":"mod.tremolo.shape","label":"Shape","panel":"MOD","cc":40,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":74},{"id":"mod.tremolo.spread","label":"Spread","panel":"MOD","cc":41,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":75},{"id":"mod.tremolo.level","label":"Level","panel":"MOD","cc":42,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":76},{"id":"mod.phaser.sync","label":"Sync","panel":"MOD","cc":43,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":77},{"id":"mod.phaser.rate","label":"Rate libre","panel":"MOD","cc":44,"min":0.1,"max":10.0,"step":0.1,"unit":"Hz","choices":[],"variant":2,"sync":{"cc":43,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":79},{"id":"mod.phaser.note","label":"División sincronizada","panel":"MOD","cc":44,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":2,"sync":{"cc":43,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":78},{"id":"mod.phaser.depth","label":"Depth","panel":"MOD","cc":45,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":80},{"id":"mod.phaser.level","label":"Level","panel":"MOD","cc":46,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":81},{"id":"mod.flanger.sync","label":"Sync","panel":"MOD","cc":47,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":82},{"id":"mod.flanger.rate","label":"Rate libre","panel":"MOD","cc":48,"min":0.1,"max":10.0,"step":0.1,"unit":"Hz","choices":[],"variant":3,"sync":{"cc":47,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":84},{"id":"mod.flanger.note","label":"División sincronizada","panel":"MOD","cc":48,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":3,"sync":{"cc":47,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":83},{"id":"mod.flanger.depth","label":"Depth","panel":"MOD","cc":49,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":85},{"id":"mod.flanger.feedback","label":"Feedback","panel":"MOD","cc":50,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":86},{"id":"mod.flanger.level","label":"Level","panel":"MOD","cc":51,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":87},{"id":"mod.rotary.sync","label":"Sync","panel":"MOD","cc":52,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":88},{"id":"mod.rotary.rate","label":"Speed libre","panel":"MOD","cc":53,"min":0.0,"max":400.0,"step":1.0,"unit":"","choices":[],"variant":4,"sync":{"cc":52,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":90},{"id":"mod.rotary.note","label":"División sincronizada","panel":"MOD","cc":53,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":4,"sync":{"cc":52,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":89},{"id":"mod.rotary.radius","label":"Radius","panel":"MOD","cc":54,"min":0.0,"max":300.0,"step":1.0,"unit":"","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":91},{"id":"mod.rotary.spread","label":"Spread","panel":"MOD","cc":55,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":92},{"id":"mod.rotary.level","label":"Level","panel":"MOD","cc":56,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":93},{"id":"delay.position","label":"Posición","panel":"DELAY","cc":1,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Pre AMP","midi":0},{"label":"Post AMP","midi":127}],"variant":null,"sync":null,"hint":"","param":94},{"id":"delay.power","label":"Delay","panel":"DELAY","cc":2,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Apagado","midi":0},{"label":"Encendido","midi":127}],"variant":null,"sync":null,"hint":"","param":95},{"id":"delay.model","label":"Modelo","panel":"DELAY","cc":3,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Digital","midi":0},{"label":"Tape","midi":1}],"variant":null,"sync":null,"hint":"","param":96},{"id":"delay.digital.sync","label":"Sync","panel":"DELAY","cc":4,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":97},{"id":"delay.digital.time","label":"Time libre","panel":"DELAY","cc":5,"min":0.0,"max":1000.0,"step":1.0,"unit":"ms","choices":[],"variant":0,"sync":{"cc":4,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":99},{"id":"delay.digital.note","label":"División sincronizada","panel":"DELAY","cc":5,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":0,"sync":{"cc":4,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":98},{"id":"delay.digital.feedback","label":"Feedback","panel":"DELAY","cc":6,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":100},{"id":"delay.digital.mode","label":"Modo","panel":"DELAY","cc":7,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Normal","midi":0},{"label":"Ping-pong","midi":64}],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":101},{"id":"delay.digital.mix","label":"Mix","panel":"DELAY","cc":8,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":102},{"id":"delay.tape.sync","label":"Sync","panel":"DELAY","cc":91,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Libre","midi":0},{"label":"Sincronizado","midi":127}],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":103},{"id":"delay.tape.time","label":"Time libre","panel":"DELAY","cc":92,"min":0.0,"max":1000.0,"step":1.0,"unit":"ms","choices":[],"variant":1,"sync":{"cc":91,"value":0},"hint":"Requiere confirmar Sync libre en el pedal.","param":105},{"id":"delay.tape.note","label":"División sincronizada","panel":"DELAY","cc":92,"min":0.0,"max":17.0,"step":1.0,"unit":"","choices":[{"label":"1/32","midi":0},{"label":"1/32 · puntillo","midi":1},{"label":"1/32 · tresillo","midi":2},{"label":"1/16","midi":3},{"label":"1/16 · puntillo","midi":4},{"label":"1/16 · tresillo","midi":5},{"label":"1/8","midi":6},{"label":"1/8 · puntillo","midi":7},{"label":"1/8 · tresillo","midi":8},{"label":"1/4","midi":9},{"label":"1/4 · puntillo","midi":10},{"label":"1/4 · tresillo","midi":11},{"label":"1/2","midi":12},{"label":"1/2 · puntillo","midi":13},{"label":"1/2 · tresillo","midi":14},{"label":"1/1","midi":15},{"label":"1/1 · puntillo","midi":16},{"label":"1/1 · tresillo","midi":17}],"variant":1,"sync":{"cc":91,"value":127},"hint":"Requiere confirmar Sync sincronizado en el pedal.","param":104},{"id":"delay.tape.feedback","label":"Feedback","panel":"DELAY","cc":93,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":106},{"id":"delay.tape.mode","label":"Modo","panel":"DELAY","cc":94,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Normal","midi":0},{"label":"Ping-pong","midi":64}],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":107},{"id":"delay.tape.mix","label":"Mix","panel":"DELAY","cc":95,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":108},{"id":"reverb.position","label":"Posición","panel":"REVERB","cc":84,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Post AMP","midi":0},{"label":"Último","midi":127}],"variant":null,"sync":null,"hint":"","param":36},{"id":"reverb.power","label":"Reverb","panel":"REVERB","cc":75,"min":0.0,"max":1.0,"step":1.0,"unit":"","choices":[{"label":"Apagado","midi":0},{"label":"Encendido","midi":127}],"variant":null,"sync":null,"hint":"","param":37},{"id":"reverb.model","label":"Modelo","panel":"REVERB","cc":85,"min":0.0,"max":5.0,"step":1.0,"unit":"","choices":[{"label":"Spring 1","midi":0},{"label":"Spring 2","midi":1},{"label":"Spring 3","midi":2},{"label":"Spring 4","midi":3},{"label":"Room","midi":4},{"label":"Plate","midi":5}],"variant":null,"sync":null,"hint":"","param":38},{"id":"reverb.0.time","label":"Time","panel":"REVERB","cc":59,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":39},{"id":"reverb.0.predelay","label":"Predelay","panel":"REVERB","cc":60,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":40},{"id":"reverb.0.color","label":"Color","panel":"REVERB","cc":61,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":41},{"id":"reverb.0.mix","label":"Mix","panel":"REVERB","cc":62,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":0,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":42},{"id":"reverb.1.time","label":"Time","panel":"REVERB","cc":63,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":43},{"id":"reverb.1.predelay","label":"Predelay","panel":"REVERB","cc":64,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":44},{"id":"reverb.1.color","label":"Color","panel":"REVERB","cc":65,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":45},{"id":"reverb.1.mix","label":"Mix","panel":"REVERB","cc":66,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":1,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":46},{"id":"reverb.2.time","label":"Time","panel":"REVERB","cc":67,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":47},{"id":"reverb.2.predelay","label":"Predelay","panel":"REVERB","cc":68,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":48},{"id":"reverb.2.color","label":"Color","panel":"REVERB","cc":69,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":49},{"id":"reverb.2.mix","label":"Mix","panel":"REVERB","cc":70,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":2,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":50},{"id":"reverb.3.time","label":"Time","panel":"REVERB","cc":80,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":51},{"id":"reverb.3.predelay","label":"Predelay","panel":"REVERB","cc":81,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":52},{"id":"reverb.3.color","label":"Color","panel":"REVERB","cc":82,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":53},{"id":"reverb.3.mix","label":"Mix","panel":"REVERB","cc":83,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":3,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":54},{"id":"reverb.4.time","label":"Time","panel":"REVERB","cc":71,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":55},{"id":"reverb.4.predelay","label":"Predelay","panel":"REVERB","cc":72,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":56},{"id":"reverb.4.color","label":"Color","panel":"REVERB","cc":73,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":57},{"id":"reverb.4.mix","label":"Mix","panel":"REVERB","cc":74,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":4,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":58},{"id":"reverb.5.time","label":"Time","panel":"REVERB","cc":76,"min":0.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":5,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":59},{"id":"reverb.5.predelay","label":"Predelay","panel":"REVERB","cc":77,"min":0.0,"max":500.0,"step":1.0,"unit":"ms","choices":[],"variant":5,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":60},{"id":"reverb.5.color","label":"Color","panel":"REVERB","cc":78,"min":-10.0,"max":10.0,"step":0.1,"unit":"","choices":[],"variant":5,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":61},{"id":"reverb.5.mix","label":"Mix","panel":"REVERB","cc":79,"min":0.0,"max":100.0,"step":1.0,"unit":"%","choices":[],"variant":5,"sync":null,"hint":"Elegí y aplicá el modelo antes de editarlo.","param":62}];
+const TONEX_PRESETS = ["FUEGO ETERNO", "FUEGO 2", "FUEGO 3", "TRCK OD50 Clean BAL CAB", "Tears for Fears - Everybody D", "HG PLEXI2", "CHP - SM1 - SRev Edge +R", "HG PLEXI1", "EL GATO ROCK", "Steve for the love", "Psycho Killer", "CHP - SM2 - JEL 2", "CALICLEAN", "CHP - SM2 - M50 Edge", "CL TWIN (Amp)", "Rasping Voice", "CLONE 1", "PUSHED", "NATURE", "CHP - SM2 - PJ4 Edge"];
+if (typeof module !== 'undefined') module.exports = { TONEX_FIELDS, TONEX_PRESETS };
+</script>
+<script>
+// Canal de estado BLE v1: traducción directa de PedalStatus.swift (iPhone 0.11).
+// Solo decide qué datos se aceptan. No envía nada.
+const TS = {
+  STATUS_UUID: 'c6ffecef-eaa4-4005-b9d8-7b5fcb03f2c3',
+  PARAMS_UUID: '81347abb-1f23-464c-802c-beb662283fcf',
+  STATUS_LEN: 20, PARAMS_COUNT: 117, PARAMS_LEN: 12 + 117 * 4 + 2, WINDOW: 2.5,
+  VALID: 1, USB: 2, TONEX_ONE: 4, READING: 8, GLOBALS: 16,
+  BLOCK: { GATE: 1, COMP: 2, AMP: 4, MOD: 8, DELAY: 16, REVERB: 32, CAB: 64, EQ: 128 }
+};
+
+function crc16(bytes, end) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < end; i++) {
+    crc ^= bytes[i] << 8;
+    for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+  }
+  return crc;
+}
+const crcOk = b => b.length >= 2 && crc16(b, b.length - 2) === (b[b.length - 2] | (b[b.length - 1] << 8));
+
+function blockForParam(i) {
+  if (i >= 0 && i <= 4) return TS.BLOCK.GATE;
+  if (i <= 9 && i >= 5) return TS.BLOCK.COMP;
+  if (i >= 10 && i <= 17) return TS.BLOCK.EQ;
+  if ((i >= 18 && i <= 22) || i === 34 || i === 35) return TS.BLOCK.AMP;
+  if ((i >= 23 && i <= 33) || i === 112) return TS.BLOCK.CAB;
+  if (i >= 36 && i <= 62) return TS.BLOCK.REVERB;
+  if (i >= 63 && i <= 93) return TS.BLOCK.MOD;
+  if (i >= 94 && i <= 108) return TS.BLOCK.DELAY;
+  return 0;
+}
+
+// Devuelve null ante cualquier dato que no sea un estado v1 íntegro (incluye DE ED BE EF y 00..0E).
+function decodeStatus(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!(b.length === TS.STATUS_LEN && b[0] === 0x54 && b[1] === 0x53 && b[2] === 1 && b[3] === TS.STATUS_LEN && crcOk(b))) return null;
+  const choice = (v, max) => v <= max ? v : null;
+  const flag = v => v <= 1 ? v === 1 : null;
+  return { sequence: b[4] | (b[5] << 8), preset: choice(b[6], 19), flags: b[7], power: b[8], dirty: b[9],
+    modModel: choice(b[10], 4), delayModel: choice(b[11], 1), reverbModel: choice(b[12], 5), cabType: choice(b[13], 2),
+    cabBypass: flag(b[14]), presetBypass: flag(b[15]), positions: b[16], powerKnown: b[17] };
+}
+
+const usable = s => (s.flags & (TS.VALID | TS.USB | TS.TONEX_ONE)) === (TS.VALID | TS.USB | TS.TONEX_ONE) && s.preset !== null;
+
+// 'on' | 'off' | 'unknown' | 'na'. Solo on/off son estado confirmado.
+function lightFor(s, panel) {
+  if (panel === 'EQ') return 'na';
+  if (!usable(s)) return 'unknown';
+  const block = TS.BLOCK[panel];
+  if (s.dirty & block) return 'unknown';
+  if (panel === 'CAB') {
+    if (!(s.flags & TS.GLOBALS) || s.cabType === null || s.cabBypass === null) return 'unknown';
+    return (s.cabType === 2 || s.cabBypass) ? 'off' : 'on';
+  }
+  if (!(s.powerKnown & block)) return 'unknown';
+  return (s.power & block) ? 'on' : 'off';
+}
+
+function decodeParams(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!(b.length === TS.PARAMS_LEN && b[0] === 0x54 && b[1] === 0x50 && b[2] === 1 && (b[4] | (b[5] << 8)) === TS.PARAMS_LEN
+    && b[10] === TS.PARAMS_COUNT && crcOk(b))) return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), values = [];
+  for (let i = 0; i < TS.PARAMS_COUNT; i++) values.push(view.getFloat32(12 + i * 4, true));
+  return { sequence: b[6] | (b[7] << 8), preset: b[8] <= 19 ? b[8] : null, flags: b[9], values };
+}
+
+// Separa lo pedido (preset solicitado) de lo confirmado (estado de la placa).
+class PedalTracker {
+  constructor() { this.reset(); }
+  reset() {
+    this.status = null; this.params = null; this.pending = null; this.deadline = 0;
+    this.lastSeq = null; this.lastUsable = null; this.requested = null;
+  }
+  presetRequested(preset, now) {
+    if (preset >= 0 && preset <= 19) { this.pending = this.requested = preset; this.deadline = now + TS.WINDOW; }
+  }
+  expire(now) {
+    if (this.pending !== null && now >= this.deadline) { this.pending = null; return true; }
+    return false;
+  }
+  receiveStatus(data, now) {
+    const s = decodeStatus(data);
+    if (!s) return { kind: 'rejected' };
+    if (this.lastSeq !== null) {
+      const diff = (s.sequence - this.lastSeq) & 0xFFFF;
+      if (diff === 0 || diff >= 0x8000) return { kind: 'ignoredOld' };
+    }
+    this.lastSeq = s.sequence;
+    this.expire(now);
+    if (this.pending !== null) {
+      if (s.preset !== this.pending) return { kind: 'ignoredOtherPreset' };
+      this.pending = null;
+    }
+    this.status = s;
+    if (this.params && this.params.sequence !== s.sequence) this.params = null;
+    if (!usable(s)) return { kind: 'accepted', presetChanged: false, external: false };
+    const p = s.preset, changed = this.lastUsable !== p, external = changed && p !== this.requested;
+    if (p === this.requested) this.requested = null;
+    this.lastUsable = p;
+    return { kind: 'accepted', presetChanged: changed, external };
+  }
+  receiveParams(data) {
+    const p = decodeParams(data), s = this.status;
+    if (!p || !s || !usable(s) || p.sequence !== s.sequence || p.preset !== s.preset || !(p.flags & TS.VALID)) return false;
+    this.params = p;
+    return true;
+  }
+  get needsParams() {
+    const s = this.status;
+    if (!s || !usable(s) || this.pending !== null) return false;
+    return !this.params || this.params.sequence !== s.sequence;
+  }
+  get confirmedPreset() {
+    const s = this.status;
+    return (this.pending !== null || !s || !usable(s)) ? null : s.preset;
+  }
+  light(panel) {
+    if (panel === 'EQ') return 'na';
+    if (this.pending !== null || !this.status) return 'unknown';
+    return lightFor(this.status, panel);
+  }
+  readValue(index) {
+    const s = this.status, p = this.params;
+    if (this.pending !== null || !s || !usable(s) || !p || p.sequence !== s.sequence) return null;
+    if (index < 0 || index >= p.values.length || (s.dirty & blockForParam(index))) return null;
+    const v = p.values[index];
+    return Number.isFinite(v) ? v : null;
+  }
+}
+
+// Paquetes BLE-MIDI, iguales a la app de iPhone (timestamp de 13 bits).
+function midiProgramChange(preset, channel, ms) {
+  if (!(preset >= 1 && preset <= 20 && channel >= 1 && channel <= 16)) return null;
+  const t = ms & 0x1FFF;
+  return new Uint8Array([0x80 | (t >> 7), 0x80 | (t & 0x7F), 0xC0 | (channel - 1), preset - 1]);
+}
+function midiControl(commands, channel, ms) {
+  if (!(channel >= 1 && channel <= 16 && commands.length >= 1 && commands.length <= 3)) return null;
+  if (!commands.every(c => c.cc >= 0 && c.cc < 128 && c.value >= 0 && c.value < 128)) return null;
+  const t = ms & 0x1FFF, bytes = [0x80 | (t >> 7)];
+  for (const c of commands) bytes.push(0x80 | (t & 0x7F), 0xB0 | (channel - 1), c.cc, c.value);
+  return new Uint8Array(bytes);
+}
+// Igual que MIDIField.midiValue: elección → su valor MIDI; perilla → 0..127 en su rango.
+function fieldMidi(f, value) {
+  if (!Number.isFinite(value) || value < f.min || value > f.max) return null;
+  if (f.choices.length) {
+    if (Math.round(value) !== value || !f.choices[value]) return null;
+    return f.choices[value].midi;
+  }
+  if (!(f.max > f.min)) return null;
+  return Math.round((value - f.min) / (f.max - f.min) * 127);
+}
+function fieldBounded(f, value) {
+  if (!Number.isFinite(value)) return null;
+  return Math.min(f.max, Math.max(f.min, Math.round(value / f.step) * f.step));
+}
+function fieldInitial(f) { return f.choices.length ? 0 : Math.round((f.min + f.max) / 2 / f.step) * f.step; }
+function fieldDisplay(f, value) {
+  if (f.choices.length && f.choices[value]) return f.choices[value].label;
+  return (f.step < 1 ? value.toFixed(1) : value.toFixed(0)).replace('.', ',') + (f.unit ? ' ' + f.unit : '');
+}
+
+if (typeof module !== 'undefined') module.exports = { TS, crc16, decodeStatus, decodeParams, lightFor, usable, blockForParam,
+  PedalTracker, midiProgramChange, midiControl, fieldMidi, fieldBounded, fieldInitial, fieldDisplay };
+</script>
+<script>
+{
+const MIDI_SVC = '03b80e5a-ede8-4b33-a751-6ce34ec4c700', MIDI_CHR = '7772e5db-3868-4112-a1a9-f2669d106bf3';
+const ORDER = ['GATE', 'AMP', 'CAB', 'EQ', 'COMP', 'MOD', 'DELAY', 'REVERB'];
+const PAINT = { AMP: '#822921', EQ: '#405e52', GATE: '#574a78', COMP: '#783859', MOD: '#2e597a', DELAY: '#3d6e57', REVERB: '#5c4580', CAB: '#825926' };
+const NEON = { AMP: '#ff3829', EQ: '#59ffad', GATE: '#b36eff', COMP: '#ff52a6', MOD: '#40b3ff', DELAY: '#40ff8c', REVERB: '#c466ff', CAB: '#ffad33' };
+const MODEL = { MOD: 'mod.model', DELAY: 'delay.model', REVERB: 'reverb.model' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const now = () => performance.now() / 1000;
+let dragging = null;
+
+const app = {
+  device: null, midi: null, statusChr: null, paramsChr: null, connected: false, statusAvail: null,
+  busy: false, requested: 1, channel: 1, panel: 'AMP', focus: null,
+  drafts: {}, prepared: new Set(), dragOrigin: {}, declaredSync: {},
+  tracker: new PedalTracker(), paramsInFlight: false, paramsAttempts: {}, pendingTimer: null
+};
+
+function log(msg) {
+  const line = new Date().toLocaleTimeString() + '  ' + msg;
+  const el = $('log'); el.textContent = (line + '\n' + el.textContent).slice(0, 6000);
+}
+function fieldById(id) { return TONEX_FIELDS.find(f => f.id === id); }
+
+// ---------- valores: editado > leído del pedal > preparado ----------
+function readValue(f) {
+  const raw = app.tracker.readValue(f.param);
+  if (raw === null) return null;
+  if (!f.choices.length) {
+    if (raw < f.min - f.step / 2 || raw > f.max + f.step / 2) return null;
+    return Math.min(f.max, Math.max(f.min, raw));
+  }
+  const r = Math.round(raw);
+  return (r === raw && f.choices[r]) ? r : null;
+}
+function value(f) { return app.drafts[f.id] ?? readValue(f) ?? fieldInitial(f); }
+function source(f) { return app.drafts[f.id] !== undefined ? 'edit' : readValue(f) !== null ? 'read' : 'prep'; }
+function fieldsIn(panel) {
+  const mid = MODEL[panel], model = mid ? value(fieldById(mid)) : 0;
+  return TONEX_FIELDS.filter(f => f.panel === panel && (f.variant === null || f.variant === model));
+}
+function syncMet(f) {
+  if (!f.sync) return true;
+  if (app.declaredSync[f.sync.cc] === f.sync.value) return true;
+  const sf = TONEX_FIELDS.find(x => x.cc === f.sync.cc && x.id.endsWith('.sync'));
+  if (!sf || app.drafts[sf.id] !== undefined) return false;
+  const r = readValue(sf);
+  return r !== null && r === (f.sync.value === 127 ? 1 : 0);
+}
+const canSend = () => app.connected && !!app.midi && !app.busy;
+
+// ---------- envío: una orden por acción, sin cola ni reintentos ----------
+async function transmit(pkt) {
+  if (!canSend()) return 'No se envió. Comprobá la conexión y esperá a que termine el envío anterior.';
+  app.busy = true; render();
+  setTimeout(() => { app.busy = false; render(); }, 1000);
+  try {
+    if (app.midi.writeValueWithoutResponse) await app.midi.writeValueWithoutResponse(pkt);
+    else await app.midi.writeValue(pkt);
+    log('enviado ' + Array.from(pkt, b => b.toString(16).toUpperCase().padStart(2, '0')).join(' '));
+    return null;
+  } catch (e) { log('error al enviar: ' + e.message); return 'Bluetooth no aceptó la orden. No se reintentará sola.'; }
+}
+async function sendPreset(n) {
+  if (!(n >= 1 && n <= 20) || !canSend()) return;
+  const pkt = midiProgramChange(n, app.channel, Math.round(performance.now()));
+  app.requested = n;
+  const err = await transmit(pkt);
+  if (err) { $('cMsg').textContent = err; return; }
+  app.prepared.clear(); app.focus = null; app.declaredSync = {}; app.dragOrigin = {};
+  if (app.statusAvail) {
+    app.tracker.presetRequested(n - 1, now());
+    clearTimeout(app.pendingTimer);
+    app.pendingTimer = setTimeout(() => { if (app.tracker.expire(now())) { $('cMsg').textContent = 'La placa no confirmó el preset pedido. Se muestra el estado que informa.'; requestParams(); render(); } }, (TS.WINDOW + 0.05) * 1000);
+    $('cMsg').textContent = `Orden enviada para preset ${n}. Esperando confirmación de la placa…`;
+  } else $('cMsg').textContent = `Orden enviada para preset ${n}. Bluetooth no confirma el preset activo: comprobalo en el TONEX.`;
+  render();
+}
+async function sendControl(f) {
+  const v = value(f), midi = fieldMidi(f, v);
+  if (!app.prepared.has(f.id) || !syncMet(f) || midi === null) { $('cMsg').textContent = 'No se envió nada. Para Rate o Time, confirmá antes Sync en el pedal.'; return; }
+  const err = await transmit(midiControl([{ cc: f.cc, value: midi }], app.channel, Math.round(performance.now())));
+  if (err) { $('cMsg').textContent = err; return; }
+  $('cMsg').textContent = `Orden enviada: ${f.panel} · ${f.label} ${fieldDisplay(f, v)}. ` +
+    (app.statusAvail ? `La luz de ${f.panel} queda sin confirmar hasta que la placa vuelva a leer el pedal.` : 'Comprobá el cambio en el pedal.');
+  app.focus = null;
+  if (f.id.endsWith('.model')) { app.prepared.clear(); app.declaredSync = {}; app.dragOrigin = {}; }
+  if (f.id.endsWith('.sync')) delete app.declaredSync[f.cc];
+  render();
+}
+function prepare(f, v) {
+  const b = fieldBounded(f, v);
+  if (b === null || app.busy) return;
+  app.drafts[f.id] = b; app.prepared.add(f.id); app.focus = f.id;
+}
+function setAndSend(f, v) {
+  if (!canSend() || !syncMet(f)) return;
+  prepare(f, v); sendControl(f);
+}
+
+// ---------- canal de estado (solo lectura; no llega al pedal) ----------
+function onStatus(dv) {
+  const out = app.tracker.receiveStatus(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), now());
+  if (out.kind === 'accepted' && out.presetChanged && app.tracker.confirmedPreset !== null) {
+    const p = app.tracker.confirmedPreset;
+    app.drafts = {}; app.prepared.clear(); app.focus = null; app.declaredSync = {}; app.dragOrigin = {};
+    if (out.external) { app.requested = p + 1; $('cMsg').textContent = `Preset ${p + 1} informado por la placa.`; }
+    else $('cMsg').textContent = `Preset ${p + 1} confirmado por la placa.`;
+  }
+  requestParams(); render();
+}
+async function requestParams() {
+  const s = app.tracker.status;
+  if (!app.tracker.needsParams || app.paramsInFlight || !app.paramsChr || !app.connected || !s) return;
+  const n = app.paramsAttempts[s.sequence] || 0;
+  if (n >= 3) return;
+  app.paramsAttempts = { [s.sequence]: n + 1 }; app.paramsInFlight = true;
+  try {
+    const dv = await app.paramsChr.readValue();
+    app.paramsInFlight = false;
+    if (app.tracker.receiveParams(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength))) {
+      for (const id of Object.keys(app.drafts)) {
+        const f = fieldById(id);
+        if (app.dragOrigin[id] === undefined && app.focus !== id && readValue(f) !== null) { delete app.drafts[id]; app.prepared.delete(id); }
+      }
+    } else requestParams();
+  } catch (e) { app.paramsInFlight = false; log('lectura de parámetros: ' + e.message); }
+  render();
+}
+function statusText() {
+  if (!app.connected) return 'Sin conexión con la placa.';
+  if (app.statusAvail === false) return 'La placa no informa el estado (firmware sin canal de estado). Luces sin datos.';
+  const t = app.tracker, s = t.status;
+  if (t.pending !== null) return `Esperando que la placa confirme el preset ${t.pending + 1}…`;
+  if (!s) return 'Esperando el estado de la placa…';
+  if (!(s.flags & TS.USB)) return 'El pedal no está conectado por USB a la placa.';
+  if (!(s.flags & TS.TONEX_ONE)) return 'El pedal conectado no es un TONEX ONE. Luces sin datos.';
+  if (s.flags & TS.READING) return `Leyendo el preset ${s.preset !== null ? s.preset + 1 : ''} del pedal…`;
+  if (!usable(s)) return 'Lectura incompleta. Estado desconocido.';
+  const dirty = ORDER.filter(p => s.dirty & TS.BLOCK[p]);
+  return dirty.length ? `Preset ${s.preset + 1} · sin releer: ${dirty.join(', ')}.` : `Estado leído del pedal · preset ${s.preset + 1}.`;
+}
+
+// ---------- conexión ----------
+function resetConnection() {
+  app.connected = false; app.midi = app.statusChr = app.paramsChr = null; app.statusAvail = null;
+  app.tracker.reset(); app.paramsInFlight = false; app.paramsAttempts = {}; clearTimeout(app.pendingTimer);
+  app.prepared.clear(); app.focus = null; app.declaredSync = {}; app.dragOrigin = {}; app.busy = false;
+}
+async function connect(all) {
+  if (!navigator.bluetooth) {
+    $('cMsg').textContent = 'Este navegador no tiene Bluetooth para páginas web. En iPhone abrí esta página con Bluefy; en Mac o Android, con Chrome.';
+    return;
+  }
+  try {
+    const opts = all ? { acceptAllDevices: true, optionalServices: [MIDI_SVC] }
+      : { filters: [{ services: [MIDI_SVC] }, { namePrefix: 'TnxBT' }, { namePrefix: 'TONEX' }, { namePrefix: 'Tonex' }], optionalServices: [MIDI_SVC] };
+    const device = await navigator.bluetooth.requestDevice(opts);
+    app.device = device;
+    device.addEventListener('gattserverdisconnected', () => { log('desconectado'); resetConnection(); $('cMsg').textContent = 'Se perdió la conexión. Podés volver a conectar.'; render(); });
+    $('stateText').textContent = 'Conectando con ' + (device.name || 'la placa') + '…';
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(MIDI_SVC);
+    app.midi = await svc.getCharacteristic(MIDI_CHR);
+    try { app.statusChr = await svc.getCharacteristic(TS.STATUS_UUID); } catch { app.statusChr = null; }
+    try { app.paramsChr = await svc.getCharacteristic(TS.PARAMS_UUID); } catch { app.paramsChr = null; }
+    app.connected = true; app.statusAvail = !!app.statusChr;
+    log('conectado a ' + (device.name || 'placa') + (app.statusAvail ? ' · canal de estado disponible' : ' · sin canal de estado'));
+    $('cMsg').textContent = 'MIDI disponible. No se envía nada al conectar.';
+    render();
+    if (app.statusChr) {
+      // Suscripción y lectura del estado de la placa: no envía MIDI ni modifica el pedal.
+      app.statusChr.addEventListener('characteristicvaluechanged', e => onStatus(e.target.value));
+      await app.statusChr.startNotifications();
+      onStatus(await app.statusChr.readValue());
+    }
+  } catch (e) {
+    if (e.name !== 'NotFoundError') { log('conexión: ' + e.message); $('cMsg').textContent = 'No se pudo conectar: ' + e.message; }
+    if (!app.connected) resetConnection();
+    render();
+  }
+}
+function disconnect() { if (app.device?.gatt?.connected) app.device.gatt.disconnect(); resetConnection(); render(); }
+
+// ---------- pantalla ----------
+function renderBoard() {
+  $('board').innerHTML = ORDER.map((p, i) => {
+    const l = app.tracker.light(p), spoken = { on: 'encendido según el pedal', off: 'apagado según el pedal', unknown: 'sin datos', na: 'sin interruptor propio' }[l];
+    return (i ? '<span class="wire" aria-hidden="true"></span>' : '') +
+      `<button class="pedal${p === app.panel ? ' sel' : ''}" data-p="${p}" style="--c:${PAINT[p]};--n:${NEON[p]}" aria-pressed="${p === app.panel}" aria-label="${p}, luz ${spoken}">` +
+      `<strong>${p}</strong><span class="led ${l}"></span><span class="mini"></span></button>`;
+  }).join('');
+}
+function renderControls() {
+  $('cTitle').textContent = app.panel;
+  const fs = fieldsIn(app.panel), on = canSend();
+  if (app.panel === 'CAB') {
+    $('choices').innerHTML = '<p class="note">CAB y VIR se conservan sin edición: el firmware no tiene MIDI para el tipo de cabina. Su luz muestra el estado leído (tipo y bypass global).</p>';
+    $('knobs').innerHTML = ''; return;
+  }
+  $('choices').innerHTML = fs.filter(f => f.choices.length).map(f => {
+    const v = value(f), src = source(f);
+    return `<div class="choice"><label for="c_${f.id}">${esc(f.label)}</label>
+      <select id="c_${f.id}" data-f="${f.id}" ${on && syncMet(f) ? '' : 'disabled'} style="color:${src === 'edit' || app.focus === f.id ? 'var(--amber)' : src === 'read' ? '#fff' : 'var(--muted)'}">
+      ${f.choices.map((c, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
+      ${f.id.endsWith('.sync') ? `<div class="sync">Si la placa no informa Sync, verificalo en el pedal: <button data-sync="${f.id}" ${app.connected ? '' : 'disabled'}>Verifiqué Sync ${esc(fieldDisplay(f, v))}</button></div>` : ''}</div>`;
+  }).join('');
+  $('knobs').innerHTML = fs.filter(f => !f.choices.length).map(f => {
+    const v = value(f), src = app.focus === f.id ? 'edit' : source(f), ok = on && syncMet(f);
+    const ang = -135 + (v - f.min) / (f.max - f.min) * 270;
+    const srcText = { edit: 'editado', read: 'leído del pedal', prep: 'preparado, sin lectura' }[src];
+    return `<div class="knob${app.focus === f.id ? ' focus' : ''}"><div class="t">${esc(f.label)}</div>
+      <div class="dial" data-k="${f.id}" role="slider" tabindex="${ok ? 0 : -1}" aria-disabled="${!ok}" aria-label="${esc(f.label)}"
+        aria-valuemin="${f.min}" aria-valuemax="${f.max}" aria-valuenow="${v}" aria-valuetext="${esc(fieldDisplay(f, v))}, ${srcText}"><i style="transform:rotate(${ang}deg)"></i></div>
+      <b class="${src}">${esc(fieldDisplay(f, v))}</b>
+      <div class="pm"><button data-step="-1" data-f="${f.id}" ${ok ? '' : 'disabled'} aria-label="Bajar ${esc(f.label)}">−</button><button data-step="1" data-f="${f.id}" ${ok ? '' : 'disabled'} aria-label="Subir ${esc(f.label)}">+</button></div></div>`;
+  }).join('');
+}
+function render() {
+  const n = app.requested;
+  $('pNum').textContent = n; $('pName').textContent = TONEX_PRESETS[n - 1] || 'Preset ' + n;
+  $('pSel').value = String(n);
+  const ok = canSend();
+  $('prev').disabled = !ok || n <= 1; $('next').disabled = !ok || n >= 20; $('pSel').disabled = !ok;
+  $('bt').classList.toggle('on', app.connected); $('btText').textContent = app.connected ? 'Conectado' : 'Conectar';
+  $('state').classList.toggle('ok', app.tracker.confirmedPreset !== null); $('stateText').textContent = statusText();
+  $('diag').textContent = app.connected ? `Placa: ${app.device?.name || 'sin nombre'} · canal de estado: ${app.statusAvail ? 'disponible' : 'no disponible'}` : '';
+  if (!dragging) { renderBoard(); renderControls(); }
+}
+
+// ---------- eventos ----------
+$('pSel').innerHTML = TONEX_PRESETS.map((p, i) => `<option value="${i + 1}">${i + 1} · ${esc(p)}</option>`).join('');
+$('chan').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">Canal ${i + 1}</option>`).join('');
+$('bt').onclick = () => { if (app.connected) $('more').open = true; else connect(false); };
+$('btAll').onclick = () => connect(true);
+$('btOff').onclick = disconnect;
+$('chan').onchange = e => { app.channel = Number(e.target.value); };
+$('prev').onclick = () => sendPreset(app.requested - 1);
+$('next').onclick = () => sendPreset(app.requested + 1);
+$('pSel').onchange = e => sendPreset(Number(e.target.value));
+$('board').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { app.panel = b.dataset.p; app.focus = null; app.dragOrigin = {}; render(); } };
+$('choices').onchange = e => { const f = fieldById(e.target.dataset.f); if (f) setAndSend(f, Number(e.target.value)); };
+$('choices').onclick = e => {
+  const id = e.target.dataset.sync; if (!id || !app.connected || app.busy) return;
+  const f = fieldById(id), m = fieldMidi(f, value(f)); if (m === null) return;
+  app.declaredSync[f.cc] = m; $('cMsg').textContent = `Sync declarado por vos: ${fieldDisplay(f, value(f))}. No es una lectura del pedal.`; render();
+};
+$('knobs').onclick = e => { const b = e.target.closest('[data-step]'); if (!b) return; const f = fieldById(b.dataset.f); setAndSend(f, value(f) + Number(b.dataset.step) * f.step); };
+$('knobs').addEventListener('pointerdown', e => {
+  const d = e.target.closest('.dial'); if (!d || d.getAttribute('aria-disabled') === 'true') return;
+  const f = fieldById(d.dataset.k); e.preventDefault(); d.setPointerCapture(e.pointerId);
+  app.dragOrigin[f.id] = value(f); dragging = { f, d, y: e.clientY, start: value(f) };
+});
+$('knobs').addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const { f, d } = dragging;
+  prepare(f, dragging.start - (e.clientY - dragging.y) * (f.max - f.min) / 220);
+  const v = value(f);
+  d.querySelector('i').style.transform = `rotate(${-135 + (v - f.min) / (f.max - f.min) * 270}deg)`;
+  const b = d.parentElement.querySelector('b'); b.textContent = fieldDisplay(f, v); b.className = 'edit';
+});
+function endDrag() {
+  if (!dragging) return;
+  const { f } = dragging; dragging = null;
+  const origin = app.dragOrigin[f.id]; delete app.dragOrigin[f.id];
+  if (origin !== undefined && value(f) !== origin) sendControl(f); else render();
+}
+$('knobs').addEventListener('pointerup', endDrag);
+$('knobs').addEventListener('pointercancel', endDrag);
+$('knobs').addEventListener('keydown', e => {
+  const d = e.target.closest('.dial'); if (!d) return;
+  const f = fieldById(d.dataset.k), step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+  if (step) { e.preventDefault(); setAndSend(f, value(f) + step * f.step); }
+});
+render();
+}
+</script>
+</body>
+</html>
