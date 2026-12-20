@@ -128,6 +128,31 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
 <div class="board-title">PEDALERA</div>
 <div id="board" role="group" aria-label="Pedalera"></div>
 <p class="legend">Borde: sección elegida · Luz: estado leído del pedal · Punteada: sin datos · Raya: EQ no tiene interruptor</p>
+<style>
+.extras{display:grid;grid-template-columns:1fr 2fr;gap:12px;margin-top:14px}
+.extras .plate{margin-top:0}
+#gBtn{width:100%;min-height:64px;border-radius:12px;border:1px solid #000;font:800 16px/1 Archivo,sans-serif;font-stretch:112%;letter-spacing:2px;color:#d8dce2;
+  background:linear-gradient(#3a3f47,#1c1f24);box-shadow:inset 0 1px 0 #ffffff2a,0 3px 0 #000}
+#gBtn[aria-pressed=true]{color:var(--amber);box-shadow:inset 0 1px 0 #ffffff2a,0 3px 0 #000,0 0 0 2px var(--amber)}
+.slots h4{margin:0 0 8px;font-size:11px;letter-spacing:3px;color:#7d8796}
+.slots .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.slots select{flex:1 1 140px;min-height:44px;border-radius:8px;border:1px solid #000;background:#0c0802;color:var(--lcd);font-family:"Share Tech Mono",ui-monospace,monospace;padding:0 8px}
+.slots button{min-height:44px;border-radius:10px;border:1px solid #000;background:linear-gradient(#3a3f47,#1c1f24);box-shadow:inset 0 1px 0 #ffffff22,0 2px 0 #000;padding:0 12px;font-weight:600}
+.ro{display:grid;gap:6px;margin-top:10px}
+.ro div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:#0000004d}
+.ro b{font:400 16px/1.3 "Share Tech Mono",ui-monospace,monospace}.ro b.read{color:var(--lcd)}.ro b.prep{color:#6c6355}
+.ro small{width:100%;color:var(--muted)}
+@media (max-width:480px){.extras{grid-template-columns:1fr}}
+</style>
+<div class="extras">
+  <div class="plate"><button id="gBtn" aria-pressed="false">GLOBAL</button></div>
+  <div class="plate slots">
+    <h4>SLOTS DEL PEDAL</h4>
+    <div class="row2"><select id="slotSel" aria-label="Preset para el slot"></select>
+      <button id="slotA">Cargar en A</button><button id="slotB">Cargar en B</button></div>
+    <p class="note" id="slotMsg">Carga un preset en el slot A o B sin cambiar el que está sonando.</p>
+  </div>
+</div>
 
 <style>
 .ctl-head{display:flex;justify-content:space-between;align-items:center;padding:0 18px}
@@ -400,6 +425,45 @@ if (typeof module !== 'undefined') module.exports.decodeNames = decodeNames;
 
 </script>
 <script>
+// Controles agregados a mano (no vienen del iPhone 0.11): cabina VIR y globales.
+// Índices de parámetro y CC verificados contra TonexOneController V2.0.3.2 (tonex_params.c / midi_helper_tonex.c).
+// cc: null = solo lectura (el firmware no tiene MIDI para ese dato).
+(function () {
+  const C = (labels, raw) => labels.map((label, i) => ({ label, midi: raw ? i : (i ? 127 : 0) }));
+  const F = (o) => Object.assign({ step: 1, unit: '', choices: [], variant: null, sync: null, hint: '' }, o);
+  TONEX_FIELDS.push(
+    F({ id: 'cab.type', label: 'Tipo de cabina', panel: 'CAB', cc: null, min: 0, max: 2, choices: C(['Tone Model', 'VIR', 'Desactivada'], true), param: 24, readonly: true }),
+    F({ id: 'cab.virmodel', label: 'Modelo VIR', panel: 'CAB', cc: null, min: 0, max: 10, param: 25, readonly: true }),
+    F({ id: 'cab.mic1', label: 'VIR Mic 1', panel: 'CAB', cc: 109, min: 0, max: 2, choices: C(['Tipo 1', 'Tipo 2', 'Tipo 3'], true), param: 27 }),
+    F({ id: 'cab.mic2', label: 'VIR Mic 2', panel: 'CAB', cc: 112, min: 0, max: 2, choices: C(['Tipo 1', 'Tipo 2', 'Tipo 3'], true), param: 30 }),
+    F({ id: 'cab.reso', label: 'VIR Reso', panel: 'CAB', cc: 108, min: 0, max: 10, step: 0.1, param: 26 }),
+    F({ id: 'cab.mic1x', label: 'Mic 1 X', panel: 'CAB', cc: 110, min: 0, max: 10, step: 0.1, param: 28 }),
+    F({ id: 'cab.mic1z', label: 'Mic 1 Z', panel: 'CAB', cc: 111, min: 0, max: 10, step: 0.1, param: 29 }),
+    F({ id: 'cab.mic2x', label: 'Mic 2 X', panel: 'CAB', cc: null, min: 0, max: 10, step: 0.1, param: 31, readonly: true,
+        hint: 'Solo lectura: el firmware V2.0.3.2 tiene mal el rango de este control (0–2 en vez de 0–10).' }),
+    F({ id: 'cab.mic2z', label: 'Mic 2 Z', panel: 'CAB', cc: 114, min: 0, max: 10, step: 0.1, param: 32 }),
+    F({ id: 'cab.blend', label: 'Mic Blend', panel: 'CAB', cc: 115, min: -100, max: 100, step: 1, param: 33 }),
+    F({ id: 'glob.cabsim', label: 'Simulación de cabina', panel: 'GLOBAL', cc: 117, min: 0, max: 1, choices: C(['Activa', 'Bypass']), param: 112 }),
+    F({ id: 'glob.tempo', label: 'Fuente de tempo', panel: 'GLOBAL', cc: 118, min: 0, max: 1, choices: C(['Preset', 'Global']), param: 113,
+        hint: 'Nombres a confirmar con TONEX Editor.' }),
+    F({ id: 'glob.bpm', label: 'BPM', panel: 'GLOBAL', cc: 99, min: 40, max: 240, step: 1, unit: 'BPM', param: 110 }),
+    F({ id: 'glob.mvol', label: 'Master Volume', panel: 'GLOBAL', cc: 122, min: -40, max: 3, step: 0.5, unit: 'dB', param: 116 }),
+    F({ id: 'glob.trim', label: 'Input Trim', panel: 'GLOBAL', cc: 116, min: -15, max: 15, step: 0.5, unit: 'dB', param: 111 }),
+    F({ id: 'glob.tune', label: 'Afinación ref.', panel: 'GLOBAL', cc: 119, min: 415, max: 465, step: 1, unit: 'Hz', param: 114 })
+  );
+})();
+// BPM: el firmware acepta 40–127 directo por CC 99, 100–227 por CC 100 (valor+100) y el resto escalado por CC 88.
+function bpmCommand(v) {
+  v = Math.round(v);
+  if (v < 40 || v > 240) return null;
+  if (v <= 127) return { cc: 99, value: v };
+  if (v <= 227) return { cc: 100, value: v - 100 };
+  return { cc: 88, value: Math.round((v - 40) / 200 * 127) };
+}
+if (typeof module !== 'undefined') module.exports = { bpmCommand };
+
+</script>
+<script>
 {
 const MIDI_SVC = '03b80e5a-ede8-4b33-a751-6ce34ec4c700', MIDI_CHR = '7772e5db-3868-4112-a1a9-f2669d106bf3';
 const ORDER = ['GATE', 'AMP', 'CAB', 'EQ', 'COMP', 'MOD', 'DELAY', 'REVERB'];
@@ -480,8 +544,10 @@ async function sendPreset(n) {
 }
 async function sendControl(f) {
   const v = value(f), midi = fieldMidi(f, v);
-  if (!app.prepared.has(f.id) || !syncMet(f) || midi === null) { $('cMsg').textContent = 'No se envió nada. Para Rate o Time, confirmá antes Sync en el pedal.'; return; }
-  const err = await transmit(midiControl([{ cc: f.cc, value: midi }], app.channel, Math.round(performance.now())));
+  if (f.readonly || f.cc === null) return;
+  const cmd = f.id === 'glob.bpm' ? bpmCommand(v) : { cc: f.cc, value: midi };
+  if (!app.prepared.has(f.id) || !syncMet(f) || midi === null || !cmd) { $('cMsg').textContent = 'No se envió nada. Para Rate o Time, confirmá antes Sync en el pedal.'; return; }
+  const err = await transmit(midiControl([cmd], app.channel, Math.round(performance.now())));
   if (err) { $('cMsg').textContent = err; return; }
   $('cMsg').textContent = `Orden enviada: ${f.panel} · ${f.label} ${fieldDisplay(f, v)}. ` +
     (app.statusAvail ? `La luz de ${f.panel} queda sin confirmar hasta que la placa vuelva a leer el pedal.` : 'Comprobá el cambio en el pedal.');
@@ -503,6 +569,9 @@ function setAndSend(f, v) {
 // ---------- nombres de presets (leídos del pedal por la placa) ----------
 function presetName(n) { const r = app.names?.[n - 1]; return r || TONEX_PRESETS[n - 1] || 'Preset ' + n; }
 function fillPresetSelect() {
+  const keepS = $('slotSel').value;
+  $('slotSel').innerHTML = Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}">${i + 1} · ${esc(presetName(i + 1))}</option>`).join('');
+  if (keepS) $('slotSel').value = keepS;
   const keep = $('pSel').value;
   $('pSel').innerHTML = Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}">${i + 1} · ${esc(presetName(i + 1))}</option>`).join('');
   if (keep) $('pSel').value = keep;
@@ -621,18 +690,18 @@ function renderBoard() {
 function renderControls() {
   $('cTitle').textContent = app.panel;
   const fs = fieldsIn(app.panel), on = canSend();
-  if (app.panel === 'CAB') {
-    $('choices').innerHTML = '<p class="note">CAB y VIR se conservan sin edición: el firmware no tiene MIDI para el tipo de cabina. Su luz muestra el estado leído (tipo y bypass global).</p>';
-    $('knobs').innerHTML = ''; return;
-  }
-  $('choices').innerHTML = fs.filter(f => f.choices.length).map(f => {
+  const ro = fs.filter(f => f.readonly);
+  const roHtml = ro.length ? '<div class="ro">' + ro.map(f => { const src = source(f); return `<div><span>${esc(f.label)}</span><b class="${src}">${src === 'prep' ? '—' : esc(fieldDisplay(f, value(f)))}</b>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`; }).join('') + '</div>' : '';
+  const note = app.panel === 'CAB' ? '<p class="note">El tipo de cabina y el modelo VIR solo se pueden cambiar en TONEX Editor. Los micrófonos VIR se aplican cuando la cabina es VIR.</p>'
+    : app.panel === 'GLOBAL' ? '<p class="note">Ajustes globales del pedal: valen para todos los presets.</p>' : '';
+  $('choices').innerHTML = note + roHtml + fs.filter(f => f.choices.length && !f.readonly).map(f => {
     const v = value(f), src = source(f);
     return `<div class="choice"><label for="c_${f.id}">${esc(f.label)}</label>
       <select id="c_${f.id}" data-f="${f.id}" ${on && syncMet(f) ? '' : 'disabled'} style="color:${src === 'edit' || app.focus === f.id ? 'var(--amber)' : src === 'read' ? '#fff' : 'var(--muted)'}">
       ${f.choices.map((c, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
-      ${f.id.endsWith('.sync') ? `<div class="sync">Si la placa no informa Sync, verificalo en el pedal: <button data-sync="${f.id}" ${app.connected ? '' : 'disabled'}>Verifiqué Sync ${esc(fieldDisplay(f, v))}</button></div>` : ''}</div>`;
+      ${f.hint ? `<small class="muted">${esc(f.hint)}</small>` : ''}${f.id.endsWith('.sync') ? `<div class="sync">Si la placa no informa Sync, verificalo en el pedal: <button data-sync="${f.id}" ${app.connected ? '' : 'disabled'}>Verifiqué Sync ${esc(fieldDisplay(f, v))}</button></div>` : ''}</div>`;
   }).join('');
-  $('knobs').innerHTML = fs.filter(f => !f.choices.length).map(f => {
+  $('knobs').innerHTML = fs.filter(f => !f.choices.length && !f.readonly).map(f => {
     const v = value(f), src = app.focus === f.id ? 'edit' : source(f), ok = on && syncMet(f);
     const ang = -135 + (v - f.min) / (f.max - f.min) * 270;
     const srcText = { edit: 'editado', read: 'leído del pedal', prep: 'preparado, sin lectura' }[src];
@@ -650,10 +719,11 @@ function renderAll() {
   const lightTxt = { on: 'encendido', off: 'apagado', unknown: 'sin datos', na: 'sin interruptor' };
   $('allBody').innerHTML = ORDER.map(p => {
     const l = app.tracker.light(p);
-    const rows = p === 'CAB' ? '<span>Tipo y bypass</span><b class="' + (l === 'unknown' ? 'prep' : 'read') + '">' + lightTxt[l] + '</b>'
-      : fieldsIn(p).map(f => { const src = source(f); return `<span>${esc(f.label)}</span><b class="${src}">${src === 'prep' ? '—' : esc(fieldDisplay(f, value(f)))}</b>`; }).join('');
+    const rows = (p === 'CAB' ? '<span>Tipo y bypass</span><b class="' + (l === 'unknown' ? 'prep' : 'read') + '">' + lightTxt[l] + '</b>' : '') +
+      fieldsIn(p).map(f => { const src = source(f); return `<span>${esc(f.label)}</span><b class="${src}">${src === 'prep' ? '—' : esc(fieldDisplay(f, value(f)))}</b>`; }).join('');
     return `<div class="sec"><h3 style="--n:${NEON[p]};color:${NEON[p]}"><span class="led ${l}"></span>${p} <em>${lightTxt[l]}</em></h3><div class="kv">${rows}</div></div>`;
-  }).join('');
+  }).join('') + `<div class="sec"><h3 style="color:#d8dce2">GLOBAL <em>todos los presets</em></h3><div class="kv">` +
+    fieldsIn('GLOBAL').map(f => { const src = source(f); return `<span>${esc(f.label)}</span><b class="${src}">${src === 'prep' ? '—' : esc(fieldDisplay(f, value(f)))}</b>`; }).join('') + '</div></div>';
 }
 function render() {
   const n = app.requested;
@@ -661,6 +731,8 @@ function render() {
   $('pSel').value = String(n);
   const ok = canSend();
   $('prev').disabled = !ok || n <= 1; $('next').disabled = !ok || n >= 20; $('pSel').disabled = !ok;
+  $('slotA').disabled = $('slotB').disabled = $('slotSel').disabled = !app.connected;
+  $('gBtn').setAttribute('aria-pressed', String(app.panel === 'GLOBAL'));
   $('bt').classList.toggle('on', app.connected); $('btText').textContent = app.connected ? 'Conectado' : 'Conectar';
   $('state').classList.toggle('ok', app.tracker.confirmedPreset !== null); $('stateText').textContent = statusText();
   $('diag').textContent = app.connected ? `Placa: ${app.device?.name || 'sin nombre'} · canal de estado: ${app.statusAvail ? 'disponible' : 'no disponible'} · nombres: ${app.namesChr ? (app.namesFromBoard ? 'leídos del pedal' : 'disponible') : 'no disponible (olvidá TnxBT en Bluetooth de la Mac y volvé a conectar)'}` : '';
@@ -680,6 +752,15 @@ $('prev').onclick = () => sendPreset(app.requested - 1);
 $('next').onclick = () => sendPreset(app.requested + 1);
 $('pSel').onchange = e => sendPreset(Number(e.target.value));
 $('board').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { app.panel = b.dataset.p; app.focus = null; app.dragOrigin = {}; render(); } };
+$('gBtn').onclick = () => { app.panel = 'GLOBAL'; app.focus = null; app.dragOrigin = {}; render(); };
+async function loadSlot(cc, slot) {
+  const n = Number($('slotSel').value);
+  if (!(n >= 1 && n <= 20)) return;
+  const err = await transmit(midiControl([{ cc, value: n - 1 }], app.channel, Math.round(performance.now())));
+  $('slotMsg').textContent = err || `Orden enviada: preset ${n} · ${presetName(n)} al slot ${slot}. Comprobalo en el pedal o en TONEX Editor.`;
+}
+$('slotA').onclick = () => loadSlot(120, 'A');
+$('slotB').onclick = () => loadSlot(121, 'B');
 $('choices').onchange = e => { const f = fieldById(e.target.dataset.f); if (f) setAndSend(f, Number(e.target.value)); };
 $('choices').onclick = e => {
   const id = e.target.dataset.sync; if (!id || !app.connected || app.busy) return;
