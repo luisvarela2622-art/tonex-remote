@@ -36,8 +36,8 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 </section>
 
 <section class="step">
-  <h2><span>2</span>Respaldo completo</h2>
-  <p>Lee toda la memoria de la placa y la descarga a tu computadora. Ese archivo permite volver atrás exactamente.</p>
+  <h2><span>2</span>Respaldo</h2>
+  <p>Lee el arranque y la configuración de la placa (64 KB) y los descarga a tu computadora, comprobados contra la placa. El programa principal no se respalda: se puede volver al original con el botón de abajo.</p>
   <button id="bBackup" disabled>Hacer respaldo</button>
   <div class="bar"><i id="pBackup"></i></div>
   <p id="sBackup" class="muted"></p>
@@ -63,6 +63,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
   <p>Graba completo un respaldo hecho antes con esta página. También se puede volver al firmware oficial desde <a href="https://builty.github.io/TonexOneController/" style="color:var(--amber)">builty.github.io/TonexOneController</a> (DevKitC N16R8, sin borrar).</p>
   <input type="file" id="fRestore" accept=".bin">
   <button id="bRestore" class="sec" disabled>Restaurar respaldo</button>
+  <button id="bOrig" class="sec" disabled>Volver al firmware original V2.0.3.2</button>
   <div class="bar"><i id="pRestore"></i></div>
   <p id="sRestore" class="muted"></p>
 </section>
@@ -77,6 +78,8 @@ import { ESPLoader, Transport } from './vendor/esptool-js-0.7.1.js';
 const FW_URL = 'firmware/TonexController_N16R8_estado_v1.bin';
 const FW_MD5 = '0b8befaa202b928e1960213b6f185ae0';
 const APP_ADDR = 0x10000;
+const ORIG_URL = 'firmware/TonexController_N16R8_original_V2.0.3.2.bin';
+const ORIG_MD5 = 'c6b6fd3b635a97ca277f12d446e4e649';
 const $ = id => document.getElementById(id);
 const st = { port: null, loader: null, transport: null, chip: '', flashBytes: 0, backupOk: false, partsOk: false, busy: false };
 
@@ -90,6 +93,7 @@ function refresh() {
   $('bFlash').disabled = !(c && st.backupOk && st.partsOk);
   $('bReset').disabled = !c;
   $('bRestore').disabled = !(c && $('fRestore').files.length);
+  $('bOrig').disabled = !c;
 }
 const sizeToBytes = s => { const m = /^(\d+)MB$/.exec(s || ''); return m ? Number(m[1]) * 1024 * 1024 : 0; };
 const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
@@ -121,7 +125,7 @@ $('bConnect').onclick = async () => {
     const port = granted.length === 1 ? granted[0] : await navigator.serial.requestPort();
     st.port = port;
     st.transport = new Transport(port, false);
-    st.loader = new ESPLoader({ transport: st.transport, baudrate: 460800, terminal: term, debugLogging: false, serialOptions: { bufferSize: 1 << 20 } });
+    st.loader = new ESPLoader({ transport: st.transport, baudrate: 115200, terminal: term, debugLogging: false, serialOptions: { bufferSize: 65536 } });
     st.chip = await st.loader.main();
     const size = await st.loader.detectFlashSize();
     st.flashBytes = sizeToBytes(size);
@@ -135,67 +139,62 @@ $('bConnect').onclick = async () => {
   } finally { st.busy = false; refresh(); }
 };
 
-// Lectura por tramos: búfer fijo, confirma cada paquete y compara el MD5 que
-// manda la placa al final de cada tramo. Si un tramo falla, reconecta y repite.
-const CHUNK = 256 * 1024;
+// Respaldo de la zona de arranque y configuración (0x0–0x10000: arranque,
+// tabla de particiones, nvs, otadata, phy). El chip USB de esta placa pierde
+// bytes en lecturas largas, así que se lee de a 1 KB y cada sector de 4 KB se
+// compara con el MD5 que calcula la propia placa. El programa principal no
+// hace falta respaldarlo: se puede volver al original con el botón de abajo.
+const BACKUP_LEN = 0x10000;
 async function connectLoader(baud) {
   try { await st.transport?.disconnect(); } catch {}
   await new Promise(r => setTimeout(r, 300));
   st.transport = new Transport(st.port, false);
-  st.loader = new ESPLoader({ transport: st.transport, baudrate: baud, terminal: term, debugLogging: false, serialOptions: { bufferSize: 1 << 20 } });
+  st.loader = new ESPLoader({ transport: st.transport, baudrate: baud, terminal: term, debugLogging: false, serialOptions: { bufferSize: 65536 } });
   st.chip = await st.loader.main();
 }
-async function readChunk(addr, len, onProg) {
+async function read1k(addr) {
   const L = st.loader, T = st.transport;
-  let p = L._appendArray(L._intToByteArray(addr), L._intToByteArray(len));
-  p = L._appendArray(p, L._intToByteArray(4096));
-  p = L._appendArray(p, L._intToByteArray(4));
+  let p = L._appendArray(L._intToByteArray(addr), L._intToByteArray(1024));
+  p = L._appendArray(p, L._intToByteArray(1024));
+  p = L._appendArray(p, L._intToByteArray(1));
   await L.checkCommand('read flash', L.ESP_READ_FLASH, p);
-  const out = new Uint8Array(len); let got = 0;
-  while (got < len) {
-    const pkt = await T.read(5000);
-    if (!(pkt instanceof Uint8Array)) throw new Error('lectura incompleta');
-    if (!pkt.length) continue;
-    if (got + pkt.length > len) throw new Error('llegaron datos de más');
-    out.set(pkt, got); got += pkt.length;
-    await T.write(L._intToByteArray(got));
-    if ((got & 0xFFFF) === 0 || got === len) onProg(got);
-  }
-  const dig = await T.read(5000);
-  if (!(dig instanceof Uint8Array) || dig.length !== 16) throw new Error('falta la suma de control del tramo');
-  if (hex(dig) !== await md5hex(out)) throw new Error('la suma de control del tramo no coincide');
+  const pk = await T.read(1500);
+  await T.write(L._intToByteArray(pk.length));
+  const dg = await T.read(1500);
+  if (pk.length !== 1024 || dg.length !== 16) throw new Error('paquete incompleto');
+  if (hex(dg) !== await md5hex(pk)) throw new Error('suma del paquete no coincide');
+  return pk;
+}
+async function readSector(addr) {
+  const out = new Uint8Array(4096);
+  for (let k = 0; k < 4; k++) out.set(await read1k(addr + k * 1024), k * 1024);
+  const dev = (await st.loader.flashMd5sum(addr, 4096)).toLowerCase();
+  if (dev !== await md5hex(out)) throw new Error('el sector no coincide con la placa');
   return out;
 }
 
 $('bBackup').onclick = async () => {
   st.busy = true; st.backupOk = st.partsOk = false; refresh();
   try {
-    const total = st.flashBytes, data = new Uint8Array(total);
-    const bauds = [460800, 460800, 230400, 115200, 115200];
-    let bi = 0, retries = 0;
+    const total = BACKUP_LEN, data = new Uint8Array(total);
+    let fails = 0;
     for (let addr = 0; addr < total; ) {
-      const len = Math.min(CHUNK, total - addr);
       try {
-        const part = await readChunk(addr, len, got => {
-          const pct = (addr + got) / total * 100;
-          $('pBackup').style.width = pct.toFixed(1) + '%';
-          setStatus('sBackup', `Leyendo la memoria… ${pct.toFixed(0)} % (no desconectes la placa)`);
-        });
-        data.set(part, addr); addr += len; retries = 0;
+        data.set(await readSector(addr), addr); addr += 4096;
+        const pct = addr / total * 100;
+        $('pBackup').style.width = pct.toFixed(1) + '%';
+        setStatus('sBackup', `Leyendo arranque y configuración… ${pct.toFixed(0)} %`);
       } catch (e) {
-        retries++;
-        log(`Tramo 0x${addr.toString(16)} falló (${e.message}). Reintento ${retries}.`);
-        if (retries > 8) throw new Error('la placa dejó de responder varias veces seguidas');
-        bi = Math.min(bi + 1, bauds.length - 1);
-        setStatus('sBackup', `Reconectando con la placa (intento ${retries})…`);
-        await connectLoader(bauds[bi]);
+        if (++fails > 60) throw new Error('la placa dejó de responder demasiadas veces');
+        log(`Sector 0x${addr.toString(16)}: ${e.message}. Reintento.`);
+        await connectLoader(115200);
       }
     }
     const sha = hex(await crypto.subtle.digest('SHA-256', data));
-    const name = `respaldo_placa_tonex_${stamp()}.bin`;
+    const name = `respaldo_placa_tonex_${stamp()}_arranque_y_config.bin`;
     download(data, name);
     st.backupOk = true;
-    setStatus('sBackup', `Respaldo descargado: ${name} (${(total / 1048576).toFixed(0)} MB, cada tramo comprobado). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
+    setStatus('sBackup', `Respaldo descargado: ${name} (64 KB, cada sector comprobado contra la placa). SHA-256 ${sha.slice(0, 16)}…`, 'ok');
     log('Respaldo SHA-256 ' + sha);
     const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
     const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
@@ -235,13 +234,24 @@ $('bReset').onclick = async () => {
   setStatus('sConnect', 'Placa reiniciada. Desconectala de la Mac y volvé a enchufar el TONEX.', 'ok');
 };
 
+$('bOrig').onclick = async () => {
+  st.busy = true; refresh();
+  try {
+    setStatus('sRestore', 'Descargando el firmware original…');
+    const fw = new Uint8Array(await (await fetch(ORIG_URL, { cache: 'no-store' })).arrayBuffer());
+    setStatus('sRestore', 'Grabando el original… no desconectes la placa.');
+    const ok = await writeAndVerify(fw, APP_ADDR, ORIG_MD5, 'pRestore', 'sRestore');
+    setStatus('sRestore', ok ? 'Firmware original grabado y comprobado. Reiniciá la placa.' : 'La comprobación no coincide: repetí.', ok ? 'ok' : 'bad');
+  } catch (e) { log('Error: ' + e.message); setStatus('sRestore', 'Falló: ' + e.message, 'bad'); }
+  finally { st.busy = false; refresh(); }
+};
 $('fRestore').onchange = refresh;
 $('bRestore').onclick = async () => {
   const f = $('fRestore').files[0]; if (!f) return;
   st.busy = true; refresh();
   try {
     const bytes = new Uint8Array(await f.arrayBuffer());
-    if (bytes.length !== st.flashBytes) throw new Error(`el respaldo mide ${bytes.length} bytes y la memoria ${st.flashBytes}`);
+    if (bytes.length !== st.flashBytes && bytes.length !== BACKUP_LEN) throw new Error(`el archivo mide ${bytes.length} bytes: no es un respaldo de esta página`);
     const md5 = await md5hex(bytes);
     setStatus('sRestore', 'Restaurando… no desconectes la placa.');
     const ok = await writeAndVerify(bytes, 0, md5, 'pRestore', 'sRestore');
