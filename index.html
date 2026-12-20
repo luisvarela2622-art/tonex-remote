@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#090b0f">
 <title>TONEX Remote</title>
+<meta name="tonex-build" content="20261220184936">
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Inter:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -127,6 +129,41 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
   box-shadow:0 0 0 3px #222,0 0 0 4px #000,0 3px 5px #000c}
 .legend{margin:12px 4px 0;font-size:12.5px;color:var(--muted)}
 @media (min-width:600px){#board{grid-template-columns:repeat(8,1fr);gap:10px}.pedal{height:160px}}
+</style>
+<style>
+/* Terminación brillante: pintura metalizada con laca, bordes biselados, cromados con reflejo */
+.pedal{
+  background:
+    linear-gradient(172deg,#ffffff59 0%,#ffffff1f 14%,transparent 30%,transparent 62%,#ffffff12 78%,transparent 86%),
+    radial-gradient(140% 90% at 20% -10%,#ffffff40,transparent 50%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.6' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -.55'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(165deg,color-mix(in srgb,var(--c) 85%,#fff 22%) 0%,var(--c) 38%,color-mix(in srgb,var(--c) 70%,#000) 78%,color-mix(in srgb,var(--c) 50%,#000) 100%);
+  background-blend-mode:normal,normal,overlay,soft-light,normal;
+  box-shadow:
+    inset 0 1.5px 0 #ffffff8c, inset 1.5px 0 0 #ffffff2e, inset -1.5px 0 0 #00000059, inset 0 -3px 0 #00000080,
+    inset 0 0 0 1px #0000004d, 0 1px 0 #ffffff14, 0 7px 0 #000, 0 12px 20px #000e}
+.pedal.sel{box-shadow:
+    inset 0 1.5px 0 #ffffff8c, inset 1.5px 0 0 #ffffff2e, inset -1.5px 0 0 #00000059, inset 0 -3px 0 #00000080,
+    0 7px 0 #000, 0 0 0 2px #000, 0 0 0 4px var(--n), 0 0 26px color-mix(in srgb,var(--n) 55%,transparent)}
+.pedal strong{background:none;box-shadow:none;padding:0;color:#fffffff2;letter-spacing:2px;
+  text-shadow:0 1px 0 #0009,0 -1px 0 #ffffff26}
+.pedal::before,.pedal::after{background:radial-gradient(circle at 35% 30%,#fff 0 12%,#c9ced4 30%,#6d737c 65%,#2a2d32);
+  box-shadow:0 0 0 1px #000a,0 1px 1px #ffffff26}
+.led{background:conic-gradient(from 200deg,#f4f6f8,#8b9097,#e6e9ec,#6b7077,#f4f6f8);box-shadow:0 1px 2px #000c,0 0 0 1px #000a}
+.mini{background:
+    radial-gradient(circle at 34% 26%,#ffffff 0 10%,transparent 30%),
+    conic-gradient(from 30deg,#f1f3f5,#8d9299,#fdfdfd,#6c7178,#e9ecef,#7d828a,#fafafa,#8d9299,#f1f3f5);
+  box-shadow:0 3px 5px #000d,0 0 0 1px #000c,inset 0 -2px 2px #0006}
+.mini::after{background:#1b1b1b;box-shadow:0 0 1px #fff6}
+.fs{background:
+    radial-gradient(circle at 38% 28%,#ffffff 0 9%,transparent 26%),
+    radial-gradient(circle at 50% 55%,transparent 52%,#0000004d 72%),
+    conic-gradient(from 10deg,#f5f6f8,#9aa0a7,#ffffff,#727780,#e7eaee,#8a9098,#fbfbfc,#9aa0a7,#f5f6f8);
+  box-shadow:0 0 0 2px #1a1b1d,0 0 0 4px #9aa0a7,0 0 0 5px #000,0 4px 6px #000d}
+.fs:active{transform:scale(.94)}
+.pick{box-shadow:inset 0 0 0 1px #ffffff10,inset 0 6px 18px #000c,0 1px 0 #ffffff1a}
+.pick::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(170deg,#ffffff1c 0%,#ffffff08 30%,transparent 45%)}
 </style>
 <div class="board-title">PEDALERA</div>
 <div id="board" role="group" aria-label="Pedalera"></div>
@@ -860,6 +897,24 @@ $('knobs').addEventListener('keydown', e => {
 });
 render();
 }
+</script>
+<script>
+// Se actualiza sola: si en el servidor hay una versión más nueva que la que está abierta, recarga.
+(function () {
+  const mine = document.querySelector('meta[name="tonex-build"]').content;
+  async function check() {
+    try {
+      const t = await fetch(location.pathname + '?chk=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+      const m = t.match(/name="tonex-build" content="([^"]+)"/);
+      if (m && m[1] !== mine && !/^__/.test(m[1])) {
+        if (typeof app !== 'undefined' && app.connected) { const b = document.getElementById('cMsg'); if (b) b.textContent = 'Hay una versión nueva de la app: se carga sola cuando desconectes.'; window.__pendingUpdate = m[1]; return; }
+        location.replace(location.pathname + '?b=' + m[1]);
+      }
+    } catch {}
+  }
+  check(); setInterval(check, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+})();
 </script>
 </body>
 </html>
