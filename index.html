@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#090b0f">
 <title>TONEX Remote</title>
-<meta name="tonex-build" content="20261220190748">
+<meta name="tonex-build" content="20261220191933">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -828,33 +828,75 @@ async function connect(all) {
     const opts = all ? { acceptAllDevices: true, optionalServices: [MIDI_SVC] }
       : { filters: [{ services: [MIDI_SVC] }, { namePrefix: 'TnxBT' }, { namePrefix: 'TONEX' }, { namePrefix: 'Tonex' }], optionalServices: [MIDI_SVC] };
     const device = await navigator.bluetooth.requestDevice(opts);
-    app.device = device;
-    device.addEventListener('gattserverdisconnected', () => { log('desconectado'); resetConnection(); $('cMsg').textContent = 'Se perdió la conexión. Podés volver a conectar.'; render(); });
-    $('stateText').textContent = 'Conectando con ' + (device.name || 'la placa') + '…';
-    const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(MIDI_SVC);
-    app.midi = await svc.getCharacteristic(MIDI_CHR);
-    try { app.statusChr = await svc.getCharacteristic(TS.STATUS_UUID); } catch { app.statusChr = null; }
-    try { app.paramsChr = await svc.getCharacteristic(TS.PARAMS_UUID); } catch { app.paramsChr = null; }
-    try { app.namesChr = await svc.getCharacteristic(TS.NAMES_UUID); } catch { app.namesChr = null; }
-    app.connected = true; app.statusAvail = !!app.statusChr;
-    log('conectado a ' + (device.name || 'placa') + (app.statusAvail ? ' · canal de estado disponible' : ' · sin canal de estado'));
-    $('cMsg').textContent = 'MIDI disponible. No se envía nada al conectar.';
-    render();
-    if (app.statusChr) {
-      // Suscripción y lectura del estado de la placa: no envía MIDI ni modifica el pedal.
-      app.statusChr.addEventListener('characteristicvaluechanged', e => onStatus(e.target.value));
-      await app.statusChr.startNotifications();
-      onStatus(await app.statusChr.readValue());
-      readNames();
+    app.device = device; app.manualOff = false;
+    if (!device.__tonexListen) {
+      device.__tonexListen = true;
+      device.addEventListener('gattserverdisconnected', () => {
+        if (device !== app.device) return;
+        log('desconectado'); resetConnection();
+        if (app.manualOff) { $('cMsg').textContent = 'Desconectado.'; render(); return; }
+        $('cMsg').textContent = 'Se cortó el Bluetooth. Reconectando sola…'; render();
+        scheduleReconnect(0);
+      });
     }
+    await attach(device);
   } catch (e) {
     if (e.name !== 'NotFoundError') { log('conexión: ' + e.message); $('cMsg').textContent = 'No se pudo conectar: ' + e.message; }
     if (!app.connected) resetConnection();
     render();
   }
 }
-function disconnect() { if (app.device?.gatt?.connected) app.device.gatt.disconnect(); resetConnection(); render(); }
+// Conecta (o reconecta) a una placa ya elegida, sin volver a mostrar la lista.
+async function attach(device) {
+  $('stateText').textContent = 'Conectando con ' + (device.name || 'la placa') + '…';
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(MIDI_SVC);
+  app.midi = await svc.getCharacteristic(MIDI_CHR);
+  try { app.statusChr = await svc.getCharacteristic(TS.STATUS_UUID); } catch { app.statusChr = null; }
+  try { app.paramsChr = await svc.getCharacteristic(TS.PARAMS_UUID); } catch { app.paramsChr = null; }
+  try { app.namesChr = await svc.getCharacteristic(TS.NAMES_UUID); } catch { app.namesChr = null; }
+  app.connected = true; app.statusAvail = !!app.statusChr; app.reconnectTries = 0;
+  log('conectado a ' + (device.name || 'placa') + (app.statusAvail ? ' · canal de estado disponible' : ' · sin canal de estado'));
+  $('cMsg').textContent = 'MIDI disponible. No se envía nada al conectar.';
+  keepAwake();
+  render();
+  if (app.statusChr) {
+    // Suscripción y lectura del estado de la placa: no envía MIDI ni modifica el pedal.
+    app.statusChr.addEventListener('characteristicvaluechanged', e => onStatus(e.target.value));
+    await app.statusChr.startNotifications();
+    onStatus(await app.statusChr.readValue());
+    readNames();
+  }
+}
+// Reconexión automática: reintenta cada 1–5 s mientras la página esté abierta y no hayas desconectado vos.
+function scheduleReconnect(delay) {
+  clearTimeout(app.reconnectTimer);
+  app.reconnectTimer = setTimeout(async () => {
+    const d = app.device;
+    if (!d || app.connected || app.manualOff) return;
+    if (document.hidden) { scheduleReconnect(1000); return; }
+    app.reconnectTries = (app.reconnectTries || 0) + 1;
+    $('stateText').textContent = `Reconectando con ${d.name || 'la placa'}… (intento ${app.reconnectTries})`;
+    try { await attach(d); $('cMsg').textContent = 'Reconectado.'; render(); }
+    catch (e) { log('reconexión: ' + e.message); if (!app.connected) { resetConnection(); render(); scheduleReconnect(Math.min(5000, 1000 * app.reconnectTries)); } }
+  }, delay);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (app.device && !app.connected && !app.manualOff) scheduleReconnect(200);
+  if (app.connected) keepAwake();
+});
+// Pantalla siempre encendida mientras la app está conectada (si el navegador lo permite).
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) { app.wake = 'no disponible en este navegador'; return; }
+  try {
+    if (app.wakeLock && !app.wakeLock.released) return;
+    app.wakeLock = await navigator.wakeLock.request('screen');
+    app.wake = 'activa';
+    app.wakeLock.addEventListener('release', () => { app.wake = 'liberada'; });
+  } catch (e) { app.wake = 'no permitida (' + e.name + ')'; }
+}
+function disconnect() { app.manualOff = true; clearTimeout(app.reconnectTimer); try { app.wakeLock?.release(); } catch {} if (app.device?.gatt?.connected) app.device.gatt.disconnect(); resetConnection(); render(); }
 
 // ---------- pantalla ----------
 function renderBoard() {
@@ -921,7 +963,7 @@ function render() {
   $('gBtn').setAttribute('aria-pressed', String(app.panel === 'GLOBAL'));
   $('bt').classList.toggle('on', app.connected); $('btText').textContent = app.connected ? 'Conectado' : 'Conectar';
   $('state').classList.toggle('ok', app.tracker.confirmedPreset !== null); $('stateText').textContent = statusText();
-  $('diag').textContent = app.connected ? `Placa: ${app.device?.name || 'sin nombre'} · canal de estado: ${app.statusAvail ? 'disponible' : 'no disponible'} · nombres: ${app.namesChr ? (app.namesFromBoard ? 'leídos del pedal' : 'disponible') : 'no disponible (olvidá TnxBT en Bluetooth de la Mac y volvé a conectar)'}` : '';
+  $('diag').textContent = app.connected ? `Placa: ${app.device?.name || 'sin nombre'} · canal de estado: ${app.statusAvail ? 'disponible' : 'no disponible'} · nombres: ${app.namesChr ? (app.namesFromBoard ? 'leídos del pedal' : 'disponible') : 'no disponible (olvidá TnxBT en Bluetooth de la Mac y volvé a conectar)'} · pantalla encendida: ${app.wake || '—'}` : '';
   if (!dragging) { renderBoard(); renderControls(); renderAll(); }
 }
 
@@ -929,7 +971,7 @@ function render() {
 try { const c = JSON.parse(localStorage.getItem('tonexNames') || 'null'); if (Array.isArray(c) && c.length === 20) app.names = c.map(String); } catch {}
 fillPresetSelect();
 $('chan').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">Canal ${i + 1}</option>`).join('');
-$('bt').onclick = () => { if (app.connected) $('more').open = true; else connect(false); };
+$('bt').onclick = () => { if (app.connected) { $('sheet').hidden = false; $('more').open = true; } else connect(false); };
 $('btAll').onclick = () => connect(true);
 $('all').addEventListener('toggle', renderAll);
 $('btOff').onclick = disconnect;
@@ -1009,7 +1051,7 @@ render();
       const t = await fetch(location.pathname + '?chk=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
       const m = t.match(/name="tonex-build" content="([^"]+)"/);
       if (m && m[1] !== mine && !/^__/.test(m[1])) {
-        if (typeof app !== 'undefined' && app.connected) { const b = document.getElementById('cMsg'); if (b) b.textContent = 'Hay una versión nueva de la app: se carga sola cuando desconectes.'; window.__pendingUpdate = m[1]; return; }
+        if (typeof app !== 'undefined' && (app.connected || (app.device && !app.manualOff))) { const b = document.getElementById('cMsg'); if (b) b.textContent = 'Hay una versión nueva de la app: se carga sola cuando desconectes.'; window.__pendingUpdate = m[1]; return; }
         location.replace(location.pathname + '?b=' + m[1]);
       }
     } catch {}
