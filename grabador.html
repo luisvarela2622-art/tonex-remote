@@ -167,7 +167,21 @@ async function read1k(addr) {
   if (hex(dg) !== await md5hex(pk)) throw new Error('suma del paquete no coincide');
   return pk;
 }
+// Tabla de particiones esperada (DevKitC N16R8 de TonexOneController): nvs 0x9000, otadata 0xd000,
+// phy_init 0xf000, factory 0x10000 de 7900 KB. Se compara con el MD5 que calcula la propia placa,
+// sin leer datos (el chip USB de algunas placas pierde bytes en las lecturas).
+const PT_MD5 = '8aeda78805a7cbdcb79dd0c1f645ecd8';
+const PT_KNOWN = [
+  { type: 1, subtype: 2, offset: 0x9000, size: 0x4000, label: 'nvs' },
+  { type: 1, subtype: 0, offset: 0xd000, size: 0x2000, label: 'otadata' },
+  { type: 1, subtype: 1, offset: 0xf000, size: 0x1000, label: 'phy_init' },
+  { type: 0, subtype: 0, offset: 0x10000, size: 0x7b7000, label: 'factory' }];
 async function checkPartitions() {
+  try {
+    const m = (await st.loader.flashMd5sum(0x8000, 0xC00)).toLowerCase();
+    if (m === PT_MD5) { await showParts(null, PT_KNOWN); return; }
+    log('El mapa de memoria no es el conocido; se lee completo.');
+  } catch (e) { log('Comparación del mapa: ' + e.message); }
   const buf = new Uint8Array(0x8000 + 0xC00);
   for (let addr = 0x8000, fails = 0; addr < 0x8000 + 0xC00; ) {
     try { buf.set(await read1k(addr), addr); addr += 1024; }
@@ -175,8 +189,8 @@ async function checkPartitions() {
   }
   await showParts(buf);
 }
-async function showParts(data) {
-  const parts = parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
+async function showParts(data, known) {
+  const parts = known || parseParts(data), fw = await (await fetch(FW_URL, { cache: 'no-store' })).arrayBuffer();
   const app = parts.find(p => p.type === 0 && p.offset === APP_ADDR);
   st.partsOk = !!app && app.size >= fw.byteLength && parts.some(p => p.label === 'nvs');
   $('parts').innerHTML = '<table><tr><th>Nombre</th><th>Tipo</th><th>Posición</th><th>Tamaño</th></tr>' +
