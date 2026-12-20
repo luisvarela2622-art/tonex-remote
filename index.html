@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#090b0f">
 <title>TONEX Remote</title>
-<meta name="tonex-build" content="20261220185248">
+<meta name="tonex-build" content="20261220185945">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="claude:search" content="Control remoto web para el pedal TONEX ONE por Bluetooth, a través de una placa ESP32. Presets, pedalera con luces de estado y perillas de AMP, EQ, Gate, compresor, modulación, delay y reverb.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -166,7 +166,7 @@ h1 b{color:var(--amber);font-weight:800;text-shadow:0 0 18px #ffb53d55,0 1px 0 #
 </style>
 <div class="board-title">PEDALERA</div>
 <div id="board" role="group" aria-label="Pedalera"></div>
-<p class="legend">Borde: sección elegida · Luz: estado leído del pedal · Punteada: sin datos · Raya: EQ no tiene interruptor</p>
+<p class="legend">Tocá un pedal para ver sus controles · Tocá la luz para prenderlo o apagarlo · Titila: pedido sin confirmar · Punteada: sin datos</p>
 <style>
 .extras{display:grid;grid-template-columns:1fr 2fr;gap:12px;margin-top:14px}
 .extras .plate{margin-top:0}
@@ -297,6 +297,32 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display
   #cMsg{font-size:12px;margin-top:8px}
   summary{min-height:40px;font-size:13px;padding:0 10px}
 }
+</style>
+<style>
+/* Pedales: estilo de referencia del usuario (gradiente liso, una perilla, LED rojo) */
+#board{grid-template-columns:repeat(4,1fr);gap:12px;padding:16px;background:#0f0c0d;border-radius:16px;box-shadow:none;border:0}
+#board .pedal{height:auto;aspect-ratio:.85;border-radius:10px;border:1px solid rgba(255,255,255,.08);padding:10px 8px 14px;gap:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  background:linear-gradient(145deg,var(--g1),var(--g2));background-blend-mode:normal;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 4px 8px rgba(0,0,0,.4);transform:none}
+#board .pedal:active{transform:scale(.97)}
+#board .pedal::before,#board .pedal::after{display:none}
+#board .pedal.sel{box-shadow:0 0 0 2px var(--n),inset 0 1px 0 rgba(255,255,255,.15)}
+#board .pedal strong{font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.5px;color:rgba(255,255,255,.9);text-shadow:0 1px 2px rgba(0,0,0,.6);background:none;box-shadow:none;padding:0}
+#board .led{position:relative;width:8px;height:8px;border-radius:50%;background:#333;box-shadow:inset 0 1px 2px rgba(0,0,0,.8);display:block}
+#board .led::after{display:none}
+#board .led[data-toggle]{cursor:pointer}
+#board .led[data-toggle]::before{content:"";position:absolute;inset:-14px}
+#board .led.on{background:#ff3b30;box-shadow:0 0 8px #ff3b30,inset 0 1px 1px rgba(255,255,255,.6)}
+#board .led.unknown{background:transparent;box-shadow:none;border:1px dashed rgba(255,255,255,.7);width:9px;height:9px}
+#board .led.na{width:10px;height:3px;border-radius:2px;background:rgba(255,255,255,.55);box-shadow:none}
+#board .led.pend{animation:pend .45s ease-in-out infinite alternate}
+#board .mini{width:36px;height:36px;border-radius:50%;position:relative;
+  background:radial-gradient(circle at 35% 30%,#e8e8e8,#a0a0a0 40%,#707070 70%,#404040);
+  box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 1px rgba(255,255,255,.6)}
+#board .mini::after{content:"";position:absolute;top:4px;left:50%;width:2px;height:10px;background:#fff;border-radius:1px;box-shadow:none;
+  transform:translateX(-50%) rotate(30deg);transform-origin:bottom center}
+@media (max-width:520px){#board{gap:10px;padding:12px}#board .mini{width:30px;height:30px}#board .mini::after{height:8px;top:3px}}
 </style>
 </main>
 
@@ -542,6 +568,8 @@ if (typeof module !== 'undefined') module.exports = { bpmCommand };
 const MIDI_SVC = '03b80e5a-ede8-4b33-a751-6ce34ec4c700', MIDI_CHR = '7772e5db-3868-4112-a1a9-f2669d106bf3';
 const ORDER = ['GATE', 'AMP', 'CAB', 'EQ', 'COMP', 'MOD', 'DELAY', 'REVERB'];
 const PAINT = { AMP: '#9a2a1f', EQ: '#3f6b5a', GATE: '#5b4a86', COMP: '#8a3563', MOD: '#2a6390', DELAY: '#2f7a58', REVERB: '#64479a', CAB: '#a06a26' };
+const GRAD = { GATE: ['#8b5cf6', '#6d28d9'], AMP: ['#ef4444', '#b91c1c'], CAB: ['#f59e0b', '#d97706'], EQ: ['#10b981', '#059669'],
+  COMP: ['#ec4899', '#db2777'], MOD: ['#3b82f6', '#1d4ed8'], DELAY: ['#22c55e', '#16a34a'], REVERB: ['#a855f7', '#7e22ce'] };
 const NEON = { AMP: '#ff3829', EQ: '#59ffad', GATE: '#b36eff', COMP: '#ff52a6', MOD: '#40b3ff', DELAY: '#40ff8c', REVERB: '#c466ff', CAB: '#ffad33' };
 const MODEL = { MOD: 'mod.model', DELAY: 'delay.model', REVERB: 'reverb.model' };
 const $ = id => document.getElementById(id);
@@ -770,8 +798,8 @@ function renderBoard() {
     }
     const spoken = pend ? (l === 'on' ? 'pedido encendido, sin confirmar' : 'pedido apagado, sin confirmar') : { on: 'encendido según el pedal', off: 'apagado según el pedal', unknown: 'sin datos', na: 'sin interruptor propio' }[l];
     return (i ? '<span class="wire" aria-hidden="true"></span>' : '') +
-      `<button class="pedal${p === app.panel ? ' sel' : ''}" data-p="${p}" style="--c:${PAINT[p]};--n:${NEON[p]}" aria-pressed="${p === app.panel}" aria-label="${p}, luz ${spoken}">` +
-      `<strong>${p}</strong><span class="led ${l}${pend}"></span><span class="mini"></span><span class="fs" data-toggle="${p}" title="Prender o apagar ${p}"></span></button>`;
+      `<button class="pedal${p === app.panel ? ' sel' : ''}" data-p="${p}" style="--c:${PAINT[p]};--n:${NEON[p]};--g1:${GRAD[p][0]};--g2:${GRAD[p][1]}" aria-pressed="${p === app.panel}" aria-label="${p}, luz ${spoken}">` +
+      `<strong>${p}</strong><span class="led ${l}${pend}"${POWER[p] ? ` data-toggle="${p}" role="button" aria-label="Prender o apagar ${p}"` : ''}></span><span class="mini"></span></button>`;
   }).join('');
 }
 function renderControls() {
